@@ -1,22 +1,22 @@
 #pragma once
 typedef struct book {
-	char isbn[30];
-	char title[100];
-	char author[50];
-	char publisher[50];
-	int total;
-	int borrowed;
-	int borrowe_count;
-	struct book* next;
+	char isbn[30];         //图书的唯一的isbn编号
+	char title[100];       //图书的名字
+	char author[50];       //作者的名字
+	char publisher[50];    //出版社的名称
+	int total;             //总的图书的存量
+	int borrowed;          //现在所借出的数量
+	int borrowe_count;     //所借出的总次数
+	struct book* next;     
 } Book;
 typedef struct account {
-	char use_name[30];
-	char password[50];
-	int id[10];
-    double fine;
-    int role;
-    int borrow_num;
-	struct account* next;
+	char use_name[30];      //用户名
+	char password[50];      //密码
+	int id;             //自动分配的唯一的编号
+    double fine;            //所累计的总的罚款数额
+    int role;               //所用账号的权限级别（0表示普通读者，1表示管理员）
+    int borrow_num;         //所借图书的次数
+	struct account* next;   
 }Account;
 typedef struct BorrowRecord {
     char username[100];           // 借阅者账户名

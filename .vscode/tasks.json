@@ -8,6 +8,7 @@
             "args": [
                 "-g",
                 "${workspaceFolder}\\main.c",
+                "${workspaceFolder}\\book.c",
                 "-o",
                 "${workspaceFolder}\\main.exe"
             ],
@@ -15,9 +16,50 @@
                 "kind": "build",
                 "isDefault": true
             },
+            "presentation": {
+                "reveal": "silent",
+                "panel": "shared",
+                "showReuseMessage": false,
+                "clear": false
+            },
             "problemMatcher": [
                 "$gcc"
             ]
+        },
+        {
+            "label": "终端运行 main.exe",
+            "type": "shell",
+            "command": "${workspaceFolder}\\main.exe",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": [
+                "build main.c with gcc"
+            ],
+            "presentation": {
+                "reveal": "always",
+                "focus": true,
+                "panel": "dedicated",
+                "showReuseMessage": false,
+                "clear": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "仅运行 main.exe（不编译）",
+            "type": "shell",
+            "command": "${workspaceFolder}\\main.exe",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "always",
+                "focus": true,
+                "panel": "dedicated",
+                "showReuseMessage": false,
+                "clear": true
+            },
+            "problemMatcher": []
         }
     ]
 }
