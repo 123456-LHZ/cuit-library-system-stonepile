@@ -1,4 +1,9 @@
 #include <stdio.h>
+#include "book.h"
+#include "globals.h"
+#include "hash_utils.h"
+#include "data.h"
+
 /* 读取一行菜单选择：返回 0–6；EOF 返回 -1；非法输入返回 -2 */
 static int read_menu_choice(void)
 {

@@ -11,7 +11,6 @@ unsigned hash_string_djb2(const char *s)
         h = ((h << 5) + h) + (unsigned)c;
     return h;
 }
-
 int hash_bucket_index_str(const char *s, int bucket_count)
 {
     if (bucket_count <= 0)
