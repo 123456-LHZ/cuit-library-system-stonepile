@@ -1,5 +1,5 @@
 #pragma once
-#include"data.h"
+#include "data.h"
 int update_book(Book*head ,const char*  isbn,Book * new_info);    //修改图书
 int  add_book(Book** head ,const Book * new_book);                //添加新图书
 Book* find_book_by_isbn(Book* head,const char *isbn);             //查找图书

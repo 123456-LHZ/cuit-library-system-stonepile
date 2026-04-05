@@ -1,4 +1,5 @@
 #pragma once
+#include <time.h>
 typedef struct book {
 	char isbn[30];         //图书的唯一的isbn编号
 	char title[100];       //图书的名字
@@ -7,7 +8,8 @@ typedef struct book {
 	int total;             //总的图书的存量
 	int borrowed;          //现在所借出的数量
 	int borrowe_count;     //所借出的总次数
-	struct book* next;     
+	struct book* next;       // 全局链表（book_head），保持插入/遍历顺序
+	struct book* next_hash; // 哈希桶内冲突链，仅用于按 ISBN 快速查找
 } Book;
 typedef struct account {
 	char use_name[30];      //用户名
@@ -16,14 +18,17 @@ typedef struct account {
     double fine;            //所累计的总的罚款数额
     int role;               //所用账号的权限级别（0表示普通读者，1表示管理员）
     int borrow_num;         //所借图书的次数
-	struct account* next;   
+	struct account* next;        // 全局链表 account_head
+	struct account* next_hash;   // 按用户名查找的哈希桶链
 }Account;
 typedef struct BorrowRecord {
-    char username[100];           // 借阅者账户名
-    char isbn[30];                // 图书书号
-    char borrow_date[20];         // 借书日期YYYY-MM-DD
-    char due_date[20];            // 应还日期YYYY-MM-DD   
+    Account* account;            // 借阅者账户
+    Book* book;                  // 借阅的图书
+    char key[128];               // 查找键 "用户名|ISBN"，与哈希一致
+    time_t borrow_time;          // 借书时间
+    time_t return_time;          // 还书时间   
     int is_returned;              // 处于在被借状态或完成状态 
     double fine;                  // 该笔记录产生的罚款（还书时计算）（默认0）
-    struct BorrowRecord *next;    
+    struct BorrowRecord *next;       // 全局链表 borrow_record_head
+    struct BorrowRecord *next_hash;  // 按 key 查找的哈希桶链
 } BorrowRecord;
