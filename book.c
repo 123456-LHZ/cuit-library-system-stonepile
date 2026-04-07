@@ -10,30 +10,59 @@
 int input_book_data(Book *book)
 {
     char buffer[200];
-    if (book == NULL)
-        return 0;
-    if (input_string_ex("请输入书号（直接回车结束输入）: ", buffer, sizeof(buffer), 1, NULL) <= 0)
-        return 0;
-    if (buffer[0] == '\0')
-        return 0;   // 用户取消
-    snprintf(book->isbn, sizeof(book->isbn), "%s", buffer);
-    if (input_string("请输入书名: ", buffer, sizeof(buffer), "书名不能为空，请重新输入。") <= 0)
-        return 0;
-    snprintf(book->title, sizeof(book->title), "%s", buffer);
-    if (input_string("请输入作者: ", buffer, sizeof(buffer), "作者不能为空，请重新输入。") <= 0)
-        return 0;
-    snprintf(book->author, sizeof(book->author), "%s", buffer);
-    if (input_string("请输入出版社: ", buffer, sizeof(buffer), "出版社不能为空，请重新输入。") <= 0)
-        return 0;
-    snprintf(book->publisher, sizeof(book->publisher), "%s", buffer);
-    int qty = input_int("请输入本次入库数量（正整数）: ", 1, 1000000000, "数量必须为正整数，请重新输入。");
-    if (qty <= 0) return 0;
-    book->total = qty;          // 本次增加的数量
+    if (book == NULL) return 0;
+    printf("录入提示：输入 /b 可返回上一项；在书号处直接回车可取消。\n");
+    int step = 0;
+    while (step < 5) {
+        const char *prompt = NULL;
+        switch (step) {
+            case 0: prompt = "请输入书号（直接回车结束输入）: "; break;
+            case 1: prompt = "请输入书名: "; break;
+            case 2: prompt = "请输入作者: "; break;
+            case 3: prompt = "请输入出版社: "; break;
+            case 4: prompt = "请输入本次入库数量（正整数）: "; break;
+            default: break;
+        }
+        if (input_string_ex(prompt, buffer, sizeof(buffer), step == 0, "输入不能为空，请重新输入。") <= 0) {
+            return 0;
+        }
+        if (strcmp(buffer, "/b") == 0) {
+            if (step == 0) {
+                printf("已经是第一项，无法再返回。\n");
+            } else {
+                step--;
+            }
+            continue;
+        }
+        if (step == 0 && buffer[0] == '\0') {
+            return 0;
+        }
+
+        if (step == 4) {
+            char *endptr = NULL;
+            long qty = strtol(buffer, &endptr, 10);
+            while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t')) endptr++;
+            if (endptr == buffer || (endptr != NULL && *endptr != '\0') || qty <= 0 || qty > 1000000000L) {
+                printf("数量必须为正整数，请重新输入。\n");
+                continue;
+            }
+            book->total = (int)qty;
+            step++;
+            continue;
+        }
+        switch (step) {
+            case 0: snprintf(book->isbn, sizeof(book->isbn), "%s", buffer); break;
+            case 1: snprintf(book->title, sizeof(book->title), "%s", buffer); break;
+            case 2: snprintf(book->author, sizeof(book->author), "%s", buffer); break;
+            case 3: snprintf(book->publisher, sizeof(book->publisher), "%s", buffer); break;
+            default: break;
+        }
+        step++;
+    }
     book->borrowed = 0;
     book->borrowe_count = 0;
     book->next = NULL;
     book->next_hash = NULL;
-
     return 1;
 }
 static int same_book_info(const Book *a, const Book *b)
@@ -55,8 +84,8 @@ Book* find_book_by_isbn(const char *isbn){
     return NULL;
 }//根据ISBN查找图书（哈希桶内冲突链）
 
-int  add_book(Book** head ,const Book * new_book){
-    if(head==NULL||new_book==NULL) return ERR_PARAM; 
+int add_book(const Book *new_book){
+    if(new_book==NULL) return ERR_PARAM; 
     Book *exist = find_book_by_isbn(new_book->isbn);
     if(exist!=NULL){
         if(same_book_info(exist,new_book)){
@@ -89,15 +118,48 @@ int  add_book(Book** head ,const Book * new_book){
     memcpy(new_node,new_book,sizeof(Book));
     new_node->next=NULL;
     new_node->next_hash=NULL;
-    new_node->next=*head;  //插入到全局链表中
-    *head=new_node;
+    new_node->next=book_head;  //插入到全局链表中
+    book_head=new_node;
     new_node->next_hash=book_buckets[index]; //插入到哈希桶中
     book_buckets[index]=new_node;
     return ERR_OK;
 }
-/*int update_book(Book*head ,const char*isbn,Book *new_info){
-    if(head==NULL||isbn==NULL||new_info==NULL) return -1;
-    Book* target=find_book_by_isbn(head,isbn);
-    if(target==NULL)return -2;                              //表示这个编码不存在
+int update_book(const char *isbn){
+    if (isbn == NULL) return ERR_PARAM;
+    Book *target = find_book_by_isbn(isbn);
+    if (target == NULL) return ERR_NOT_FOUND;
 
-}*/
+    printf("当前图书信息：\n");
+    printf("ISBN: %s\n", target->isbn);
+    printf("书名: %s\n", target->title);
+    printf("作者: %s\n", target->author);
+    printf("出版社: %s\n", target->publisher);
+    while (1) {
+        int result = input_int(
+            "请选择要修改的字段（不修改请输入0）\n1.书名\n2.作者\n3.出版社\n0.退出: ",
+            0, 3, "请输入0-3之间的整数。"
+        );
+        switch (result) {
+            case 1:
+                if (input_string("请输入新的书名: ", target->title, sizeof(target->title), "书名不能为空，请重新输入。") <= 0)
+                    return ERR_INVALID_BOOK;
+                printf("书名已更新为：%s\n", target->title);
+                break;
+            case 2:
+                if (input_string("请输入新的作者: ", target->author, sizeof(target->author), "作者不能为空，请重新输入。") <= 0)
+                    return ERR_INVALID_BOOK;
+                printf("作者已更新为：%s\n", target->author);
+                break;
+            case 3:
+                if (input_string("请输入新的出版社: ", target->publisher, sizeof(target->publisher), "出版社不能为空，请重新输入。") <= 0)
+                    return ERR_INVALID_BOOK;
+                printf("出版社已更新为：%s\n", target->publisher);
+                break;
+            case 0:
+                return ERR_OK;
+            default:
+                break;
+        }
+    }
+    return ERR_OK;
+}
