@@ -16,4 +16,4 @@ int  add_book(Book** head ,const Book * new_book);                //添加新图
 Book* find_book_by_isbn(const char *isbn);                        //按ISBN查找图书
 int delete_book(Book** head ,const char *isbn);                   //删除图书
 void list_books(const Book *head);                                //盘点图书
-
+int input_book_data(Book *book);
