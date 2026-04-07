@@ -35,10 +35,9 @@ int  add_book(Book** head ,const Book * new_book){
             exist->total += 1;
             return ERR_OK;
     }else{
-        printf("检测到ISBN相同但图书信息不同，是否覆盖信息？(y/n): ");
+        printf("检测到ISBN相同但图书信息不同，是否覆盖信息？(y/n): \n");
         printf("旧的图书信息是：%s %s %s\n",exist->title,exist->author,exist->publisher);
         printf("新的图书信息是：%s %s %s\n",new_book->title,new_book->author,new_book->publisher);
-        
         if (common_confirm_yes_no("是否覆盖信息？(y/n)（输入yes或者是yes或者y覆盖信息）: ")) {
             snprintf(exist->title,sizeof(exist->title),"%s",new_book->title);
             snprintf(exist->author,sizeof(exist->author),"%s",new_book->author);

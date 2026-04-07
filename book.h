@@ -9,6 +9,7 @@
 #define ERR_PERMISSION      -5 //权限不足
 #define ERR_DUPLICATE       -6 //重复（如ISBN已存在）
 #define ERR_MEMORY          -7 //内存分配失败
+#define ERR_INVALID_BOOK    -8 //图书信息不合法（字段为空或数量不合理）
 
 int update_book(Book*head ,const char*  isbn,Book * new_info);    //修改图书
 int  add_book(Book** head ,const Book * new_book);                //添加新图书
