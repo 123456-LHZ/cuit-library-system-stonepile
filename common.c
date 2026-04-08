@@ -17,8 +17,7 @@ int equals_ignore_case_ascii(const char *a, const char *b)
         b++;
     }
     return (*a == '\0' && *b == '\0');
-}
-
+}//判断两个字符串是否相等，忽略大小写
 int common_confirm_yes_no(const char *prompt)
 {
     char line[32];

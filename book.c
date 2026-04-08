@@ -7,6 +7,7 @@
 #include "hash_utils.h"
 #include "globals.h"
 #include "common.h"
+#include "list_utils.h"
 int input_book_data(Book *book)
 {
     char buffer[200];
@@ -61,8 +62,10 @@ int input_book_data(Book *book)
     }
     book->borrowed = 0;
     book->borrowe_count = 0;
+    book->prev = NULL;
     book->next = NULL;
     book->next_hash = NULL;
+    book->prev_hash = NULL;
     return 1;
 }
 static int same_book_info(const Book *a, const Book *b)
@@ -72,16 +75,22 @@ static int same_book_info(const Book *a, const Book *b)
     strcmp(a->publisher, b->publisher) == 0);
 }//比较两本书的信息是否相同
 
+static int book_isbn_match(const void *node, const void *key)
+{
+    const Book *book = (const Book *)node;
+    const char *isbn = (const char *)key;
+    return strcmp(book->isbn, isbn) == 0;
+}
+
 Book* find_book_by_isbn(const char *isbn){
     if(isbn==NULL) return NULL;
-    int index=hash_bucket_index_str(isbn,HASH_BUCKET_COUNT);
-    if(book_buckets[index]==NULL) return NULL;
-   Book* p=book_buckets[index];
-   while(p!=NULL){
-    if(strcmp(p->isbn,isbn)==0) return p;
-    p=p->next_hash;
-   }
-    return NULL;
+    return (Book *)common_hash_find_node_str(
+        (void **)book_buckets,
+        HASH_BUCKET_COUNT,
+        isbn,
+        offsetof(Book, next_hash),
+        book_isbn_match
+    );
 }//根据ISBN查找图书（哈希桶内冲突链）
 
 int add_book(const Book *new_book){
@@ -116,12 +125,22 @@ int add_book(const Book *new_book){
     if(new_node==NULL) return ERR_MEMORY;
     int index=hash_bucket_index_str(new_book->isbn,HASH_BUCKET_COUNT);
     memcpy(new_node,new_book,sizeof(Book));
-    new_node->next=NULL;
-    new_node->next_hash=NULL;
-    new_node->next=book_head;  //插入到全局链表中
-    book_head=new_node;
-    new_node->next_hash=book_buckets[index]; //插入到哈希桶中
-    book_buckets[index]=new_node;
+
+    /* 插入全局双向链表（头插） */
+    new_node->prev = NULL;
+    new_node->next = book_head;
+    if (book_head != NULL) {
+        book_head->prev = new_node;
+    }
+    book_head = new_node;
+
+    /* 插入哈希桶双向链表（头插） */
+    new_node->prev_hash = NULL;
+    new_node->next_hash = book_buckets[index];
+    if (book_buckets[index] != NULL) {
+        book_buckets[index]->prev_hash = new_node;
+    }
+    book_buckets[index] = new_node;
     return ERR_OK;
 }
 int update_book(const char *isbn){
@@ -161,5 +180,24 @@ int update_book(const char *isbn){
                 break;
         }
     }
+    return ERR_OK;
+}
+int delete_book(const char *isbn){
+    if(isbn==NULL) return ERR_PARAM;
+    Book *target = find_book_by_isbn(isbn);
+    if(target==NULL) return ERR_NOT_FOUND;
+    if(target->borrowed>0) return ERR_BORROWED;
+    if(common_remove_node_with_hash_str(
+        (void **)&book_head,
+        (void **)book_buckets,
+        HASH_BUCKET_COUNT,
+        isbn,
+        (void *)target,
+        offsetof(Book,prev),
+        offsetof(Book,next),
+        offsetof(Book,prev_hash),
+        offsetof(Book,next_hash)
+    )==0) return ERR_MEMORY;
+    free(target);
     return ERR_OK;
 }

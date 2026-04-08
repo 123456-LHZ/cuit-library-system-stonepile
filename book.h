@@ -15,5 +15,5 @@ int update_book(const char *isbn);                                //修改图书
 int add_book(const Book *new_book);                               //添加新图书
 Book* find_book_by_isbn(const char *isbn);                        //按ISBN查找图书
 int delete_book(const char *isbn);                                //删除图书
-void list_books(void);                                            //盘点图书
+int list_books(void);                                            //盘点图书
 int input_book_data(Book *book);
