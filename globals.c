@@ -7,3 +7,5 @@ BorrowRecord *borrow_buckets[HASH_BUCKET_COUNT] = {0};
 Book *book_head = NULL;
 Account *account_head = NULL;
 BorrowRecord *borrow_record_head = NULL;
+
+int account_next_id = 0;

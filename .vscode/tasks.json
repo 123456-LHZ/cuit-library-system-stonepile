@@ -13,6 +13,7 @@
                 "${workspaceFolder}\\hash_utils.c",
                 "${workspaceFolder}\\list_utils.c",
                 "${workspaceFolder}\\globals.c",
+                "${workspaceFolder}\\account.c",
                 "-o",
                 "${workspaceFolder}\\main.exe"
             ],
