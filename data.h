@@ -16,7 +16,7 @@ typedef struct book {
 typedef struct account {
 	char use_name[30];      //用户名
 	char password[50];      //密码
-	int id;             //自动分配的唯一的编号
+	char id[30];             //自动分配的唯一的编号
     double fine;            //所累计的总的罚款数额
     int role;               //所用账号的权限级别（0表示普通读者，1表示管理员）
     int borrow_num;         //所借图书的次数

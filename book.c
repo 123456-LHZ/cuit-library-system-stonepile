@@ -84,7 +84,7 @@ static int book_isbn_match(const void *node, const void *key)
 
 Book* find_book_by_isbn(const char *isbn){
     if(isbn==NULL) return NULL;
-    return (Book *)common_hash_find_node_str(
+    return (Book *)common_hash_find_node(
         (void **)book_buckets,
         HASH_BUCKET_COUNT,
         isbn,
@@ -94,7 +94,8 @@ Book* find_book_by_isbn(const char *isbn){
 }//根据ISBN查找图书（哈希桶内冲突链）
 
 int add_book(const Book *new_book){
-    if(new_book==NULL) return ERR_PARAM; 
+    if(new_book==NULL) return ERR_PARAM;
+    if(new_book->isbn[0]=='\0') return ERR_INVALID_BOOK;
     Book *exist = find_book_by_isbn(new_book->isbn);
     if(exist!=NULL){
         if(same_book_info(exist,new_book)){
@@ -104,7 +105,7 @@ int add_book(const Book *new_book){
         printf("检测到ISBN相同但图书信息不同，是否覆盖信息？(y/n): \n");
         printf("旧的图书信息是：%s %s %s\n",exist->title,exist->author,exist->publisher);
         printf("新的图书信息是：%s %s %s\n",new_book->title,new_book->author,new_book->publisher);
-        int confirm = common_confirm_yes_no("是否覆盖信息？(y/n)\n（输入1覆盖信息,输入2不覆盖信息但添加数量，其他输入不覆盖信息且不添加数量）: ");
+        int confirm = common_confirm_yes_no("是否覆盖信息？(y/n)\n（输入1覆盖信息并累加库存，输入2不覆盖信息但添加数量，其他输入不覆盖信息且不添加数量）: ");
         if (confirm == 1) {
             snprintf(exist->title,sizeof(exist->title),"%s",new_book->title);
             snprintf(exist->author,sizeof(exist->author),"%s",new_book->author);
@@ -123,7 +124,7 @@ int add_book(const Book *new_book){
 }
     Book* new_node=(Book*)malloc(sizeof(Book));
     if(new_node==NULL) return ERR_MEMORY;
-    int index=hash_bucket_index_str(new_book->isbn,HASH_BUCKET_COUNT);
+    int index=hash_bucket_index(new_book->isbn,HASH_BUCKET_COUNT);
     memcpy(new_node,new_book,sizeof(Book));
 
     /* 插入全局双向链表（头插） */
@@ -133,7 +134,6 @@ int add_book(const Book *new_book){
         book_head->prev = new_node;
     }
     book_head = new_node;
-
     /* 插入哈希桶双向链表（头插） */
     new_node->prev_hash = NULL;
     new_node->next_hash = book_buckets[index];
@@ -142,7 +142,7 @@ int add_book(const Book *new_book){
     }
     book_buckets[index] = new_node;
     return ERR_OK;
-}
+}//增加新图书
 int update_book(const char *isbn){
     if (isbn == NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
@@ -181,13 +181,13 @@ int update_book(const char *isbn){
         }
     }
     return ERR_OK;
-}
+}//修改图书
 int delete_book(const char *isbn){
     if(isbn==NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
     if(target==NULL) return ERR_NOT_FOUND;
     if(target->borrowed>0) return ERR_BORROWED;
-    if(common_remove_node_with_hash_str(
+    if(common_remove_node_with_hash(
         (void **)&book_head,
         (void **)book_buckets,
         HASH_BUCKET_COUNT,
@@ -200,4 +200,84 @@ int delete_book(const char *isbn){
     )==0) return ERR_MEMORY;
     free(target);
     return ERR_OK;
+}//删除图书
+int list_books(void){
+    if(book_head==NULL) return ERR_NOT_FOUND;
+    Book *current=book_head;
+    int count=0;
+    printf("--------------图书列表--------------\n");
+    while(current!=NULL){
+        count++;
+        printf("------------第%d本图书信息------------\n", count);
+        printf("ISBN: %s\n", current->isbn);
+        printf("书名: %s\n", current->title);
+        printf("作者: %s\n", current->author);
+        printf("出版社: %s\n", current->publisher);
+        printf("库存: %d\n", current->total);
+        printf("借出: %d\n", current->borrowed);
+        printf("借出次数: %d\n", current->borrowe_count);
+        current=current->next;
+    }
+    return ERR_OK;
+}//盘点图书
+void book_menu(void)
+{
+    for (;;) {
+        printf("================图书资源管理菜单===============\n");
+        printf("1. 增加新图书\n");
+        printf("2. 修改图书\n");
+        printf("3. 删除图书\n");
+        printf("4. 盘点图书\n");
+        printf("0. 返回主菜单\n");
+        switch (input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入 0-4。")) {
+        case 1:
+            printf("请输入图书信息：\n");
+            Book book;
+            if (input_book_data(&book) == 0) {
+                printf("输入图书信息失败，请重新输入。\n");
+                continue;
+            }
+            if (add_book(&book) != ERR_OK) {
+                printf("增加图书失败，请重新输入。\n");
+            }
+            printf("增加图书成功。\n");
+            break;
+        case 2:
+            printf("请输入要修改的图书ISBN：\n");
+            char isbn[30];
+            if (input_string("ISBN: ", isbn, sizeof(isbn), "ISBN不能为空，请重新输入。") <= 0) {
+                printf("输入失败，请重新输入。\n");
+                continue;
+            }
+            if (update_book(isbn) != ERR_OK) {
+                printf("修改图书失败，请重新输入。\n");
+            }
+            printf("修改图书成功。\n");
+            break;
+        case 3:
+            printf("请输入要删除的图书ISBN：\n");
+            if (input_string("ISBN: ", isbn, sizeof(isbn), "ISBN不能为空，请重新输入。") <= 0) {
+                printf("输入失败，请重新输入。\n");
+                continue;
+            }
+            if (delete_book(isbn) != ERR_OK) {
+                printf("删除图书失败，请重新输入。\n");
+            }
+            printf("删除图书成功。\n");
+            break;
+        case 4:
+            printf("盘点图书：\n");
+            if (list_books() != ERR_OK) {
+                printf("盘点图书失败，请重新输入。\n");
+            }
+            printf("盘点图书成功。\n");
+            break;
+        case 0:
+            printf("返回主菜单。\n");
+            break;
+        default:
+            printf("输入错误，请重新输入。\n");
+            break;
+        }
+    }
 }

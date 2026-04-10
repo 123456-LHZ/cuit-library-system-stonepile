@@ -1,7 +1,7 @@
 #include "list_utils.h"
 #include <stddef.h>
 #include "hash_utils.h"
-int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset,void** hash,int hash_size)
+int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset)
 {
     if (phead == NULL || target == NULL) {
         return 0;
@@ -13,11 +13,14 @@ int common_slist_remove_node(void **phead, void *target, size_t prev_offset, siz
     void **target_next = (void **)(target_base + next_offset);
     void **target_prev = (void **)(target_base + prev_offset);
     /* O(1) 直接摘链：依赖 target 的 prev/next 指针正确 */
-    if (*target_prev != NULL) {
+    if (*target_prev != NULL) 
+    {
         unsigned char *prev_base = (unsigned char *)(*target_prev);
         void **prev_next = (void **)(prev_base + next_offset);
         *prev_next = *target_next;
-    } else {
+    } 
+    else 
+    {
         *phead = *target_next;
     }
     /* 更新后继的 prev */
@@ -29,10 +32,9 @@ int common_slist_remove_node(void **phead, void *target, size_t prev_offset, siz
     /* 断开 target 自身 */
     *target_prev = NULL;
     *target_next = NULL;
-
     return 1;
 }
-void* common_hash_find_node_str(
+void* common_hash_find_node(
     void **buckets,
     int bucket_count,
     const char *key,
@@ -44,7 +46,7 @@ void* common_hash_find_node_str(
         return NULL;
     }
 
-    int index = hash_bucket_index_str(key, bucket_count);
+    int index = hash_bucket_index(key, bucket_count);
     void *cur = buckets[index];
     while (cur != NULL) {
         if (match(cur, key)) {
@@ -54,26 +56,8 @@ void* common_hash_find_node_str(
     }
     return NULL;
 }
-void* common_hash_find_node_int(
-    void **buckets,
-    int bucket_count,
-    int key,
-    size_t next_offset,
-    int (*match)(const void *node, const int key)
-){
-    if(buckets==NULL||bucket_count<=0||match==NULL) return NULL;
-    int index=hash_bucket_index_int(key,bucket_count);
-    void *cur=buckets[index];
-    while(cur!=NULL){
-        if(match(cur,key)){
-            return cur;
-        }
-        cur=*(void**)((unsigned char*)cur+next_offset);
-    }
-    return NULL;
-}
 
-int common_remove_node_with_hash_str(
+int common_remove_node_with_hash(
     void **list_head,
     void **buckets,
     int bucket_count,
@@ -88,11 +72,12 @@ int common_remove_node_with_hash_str(
         return 0;
     }
 
-    int index = hash_bucket_index_str(key, bucket_count);
-    if (common_slist_remove_node((void **)&buckets[index], target, hash_prev_offset, hash_next_offset, NULL, 0) == 0) {
+    int index = hash_bucket_index(key, bucket_count);
+    /* 依赖 key 与 target 所在桶一致（与查找、插入使用同一哈希） */
+    if (common_slist_remove_node((void **)&buckets[index], target, hash_prev_offset, hash_next_offset) == 0) {
         return 0;
     }
-    if (common_slist_remove_node(list_head, target, list_prev_offset, list_next_offset, NULL, 0) == 0) {
+    if (common_slist_remove_node(list_head, target, list_prev_offset, list_next_offset) == 0) {
         return 0;
     }
     return 1;

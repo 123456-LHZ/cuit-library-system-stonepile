@@ -11,6 +11,7 @@
                 "${workspaceFolder}\\book.c",
                 "${workspaceFolder}\\common.c",
                 "${workspaceFolder}\\hash_utils.c",
+                "${workspaceFolder}\\list_utils.c",
                 "${workspaceFolder}\\globals.c",
                 "-o",
                 "${workspaceFolder}\\main.exe"
