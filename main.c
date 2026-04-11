@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include "common.h"
 #include "account.h"
+#include "book.h"
 /* 使用通用输入函数读取菜单选项 */
 static int read_menu_choice(void)
 {
@@ -45,6 +46,6 @@ void main_menu(void)
 
 int main(void)
 {
-    register_account();
+    main_menu();
     return 0;
 }

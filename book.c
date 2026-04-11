@@ -8,58 +8,76 @@
 #include "globals.h"
 #include "common.h"
 #include "list_utils.h"
+
+static const char *book_prompt_step(int step, void *userdata)
+{
+    (void)userdata;
+    switch (step) {
+    case 0:
+        return "请输入书号（直接回车结束输入）: ";
+    case 1:
+        return "请输入书名: ";
+    case 2:
+        return "请输入作者: ";
+    case 3:
+        return "请输入出版社: ";
+    case 4:
+        return "请输入本次入库数量（正整数）: ";
+    default:
+        return NULL;
+    }
+}
+
+static int book_apply_step(int step, const char *buffer, void *userdata)
+{
+    Book *book = (Book *)userdata;
+
+    if (step >= 0 && step <= 3) {
+        switch (step) {
+        case 0:
+            snprintf(book->isbn, sizeof(book->isbn), "%s", buffer);
+            break;
+        case 1:
+            snprintf(book->title, sizeof(book->title), "%s", buffer);
+            break;
+        case 2:
+            snprintf(book->author, sizeof(book->author), "%s", buffer);
+            break;
+        case 3:
+            snprintf(book->publisher, sizeof(book->publisher), "%s", buffer);
+            break;
+        default:
+            break;
+        }
+        return 1;
+    }
+    if (step == 4) {
+        char *endptr = NULL;
+        long qty = strtol(buffer, &endptr, 10);
+        while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
+            endptr++;
+        if (endptr == buffer || (endptr != NULL && *endptr != '\0') || qty <= 0 || qty > 1000000000L) {
+            printf("数量必须为正整数，请重新输入。\n");
+            return 0;
+        }
+        book->total = (int)qty;
+        return 1;
+    }
+    return 0;
+}
+
 int input_book_data(Book *book)
 {
-    char buffer[200];
-    if (book == NULL) return 0;
-    printf("录入提示：输入 /b 可返回上一项；在书号处直接回车可取消。\n");
-    int step = 0;
-    while (step < 5) {
-        const char *prompt = NULL;
-        switch (step) {
-            case 0: prompt = "请输入书号（直接回车结束输入）: "; break;
-            case 1: prompt = "请输入书名: "; break;
-            case 2: prompt = "请输入作者: "; break;
-            case 3: prompt = "请输入出版社: "; break;
-            case 4: prompt = "请输入本次入库数量（正整数）: "; break;
-            default: break;
-        }
-        if (input_string_ex(prompt, buffer, sizeof(buffer), step == 0, "输入不能为空，请重新输入。") <= 0) {
-            return 0;
-        }
-        if (strcmp(buffer, "/b") == 0) {
-            if (step == 0) {
-                printf("已经是第一项，无法再返回。\n");
-            } else {
-                step--;
-            }
-            continue;
-        }
-        if (step == 0 && buffer[0] == '\0') {
-            return 0;
-        }
-
-        if (step == 4) {
-            char *endptr = NULL;
-            long qty = strtol(buffer, &endptr, 10);
-            while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t')) endptr++;
-            if (endptr == buffer || (endptr != NULL && *endptr != '\0') || qty <= 0 || qty > 1000000000L) {
-                printf("数量必须为正整数，请重新输入。\n");
-                continue;
-            }
-            book->total = (int)qty;
-            step++;
-            continue;
-        }
-        switch (step) {
-            case 0: snprintf(book->isbn, sizeof(book->isbn), "%s", buffer); break;
-            case 1: snprintf(book->title, sizeof(book->title), "%s", buffer); break;
-            case 2: snprintf(book->author, sizeof(book->author), "%s", buffer); break;
-            case 3: snprintf(book->publisher, sizeof(book->publisher), "%s", buffer); break;
-            default: break;
-        }
-        step++;
-    }
+    if (book == NULL)
+        return 0;
+    if (!common_input_multi_string_steps(
+            "录入提示：输入 /b 可返回上一项；在书号处直接回车可取消。\n",
+            5,
+            "输入不能为空，请重新输入。",
+            book_prompt_step,
+            book_apply_step,
+            book))
+        return 0;
     book->borrowed = 0;
     book->borrowe_count = 0;
     book->prev = NULL;
@@ -115,7 +133,7 @@ int add_book(const Book *new_book){
         }else if(confirm == 2){
             printf("图书信息保留旧信息，新图书信息未添加，添加图书的数量为%d\n",new_book->total);
             exist->total += new_book->total;
-            return ERR_DUPLICATE;
+            return ERR_OK;
         }else{
             printf("图书信息保留旧信息，图书数量未添加\n");
             return ERR_INVALID_BOOK;
@@ -201,12 +219,17 @@ int delete_book(const char *isbn){
     free(target);
     return ERR_OK;
 }//删除图书
-int list_books(void){
-    if(book_head==NULL) return ERR_NOT_FOUND;
-    Book *current=book_head;
-    int count=0;
+int list_books(void)
+{
+    Book *current = book_head;
+    int count = 0;
+
     printf("--------------图书列表--------------\n");
-    while(current!=NULL){
+    if (current == NULL) {
+        printf("（暂无图书）\n");
+        return 0;
+    }
+    while (current != NULL) {
         count++;
         printf("------------第%d本图书信息------------\n", count);
         printf("ISBN: %s\n", current->isbn);
@@ -216,12 +239,14 @@ int list_books(void){
         printf("库存: %d\n", current->total);
         printf("借出: %d\n", current->borrowed);
         printf("借出次数: %d\n", current->borrowe_count);
-        current=current->next;
+        current = current->next;
     }
-    return ERR_OK;
-}//盘点图书
+    return count;
+}
 void book_menu(void)
 {
+    char isbn[30];
+
     for (;;) {
         printf("================图书资源管理菜单===============\n");
         printf("1. 增加新图书\n");
@@ -237,22 +262,27 @@ void book_menu(void)
                 printf("输入图书信息失败，请重新输入。\n");
                 continue;
             }
-            if (add_book(&book) != ERR_OK) {
-                printf("增加图书失败，请重新输入。\n");
+            {
+                int rc = add_book(&book);
+                if (rc != ERR_OK)
+                    printf("增加图书失败（错误码 %d）。\n", rc);
+                else
+                    printf("增加图书成功。\n");
             }
-            printf("增加图书成功。\n");
             break;
         case 2:
             printf("请输入要修改的图书ISBN：\n");
-            char isbn[30];
             if (input_string("ISBN: ", isbn, sizeof(isbn), "ISBN不能为空，请重新输入。") <= 0) {
                 printf("输入失败，请重新输入。\n");
                 continue;
             }
-            if (update_book(isbn) != ERR_OK) {
-                printf("修改图书失败，请重新输入。\n");
+            {
+                int rc = update_book(isbn);
+                if (rc != ERR_OK)
+                    printf("修改图书失败（错误码 %d）。\n", rc);
+                else
+                    printf("修改图书成功。\n");
             }
-            printf("修改图书成功。\n");
             break;
         case 3:
             printf("请输入要删除的图书ISBN：\n");
@@ -260,21 +290,27 @@ void book_menu(void)
                 printf("输入失败，请重新输入。\n");
                 continue;
             }
-            if (delete_book(isbn) != ERR_OK) {
-                printf("删除图书失败，请重新输入。\n");
+            {
+                int rc = delete_book(isbn);
+                if (rc != ERR_OK)
+                    printf("删除图书失败（错误码 %d）。\n", rc);
+                else
+                    printf("删除图书成功。\n");
             }
-            printf("删除图书成功。\n");
             break;
-        case 4:
+        case 4: {
+            int n;
             printf("盘点图书：\n");
-            if (list_books() != ERR_OK) {
-                printf("盘点图书失败，请重新输入。\n");
-            }
-            printf("盘点图书成功。\n");
+            n = list_books();
+            if (n < 0)
+                printf("盘点出错。\n");
+            else
+                printf("盘点完成，共 %d 本图书。\n", n);
             break;
+        }
         case 0:
             printf("返回主菜单。\n");
-            break;
+            return;
         default:
             printf("输入错误，请重新输入。\n");
             break;

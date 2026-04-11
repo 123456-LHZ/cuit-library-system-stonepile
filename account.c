@@ -1,7 +1,7 @@
 #include "account.h"
 #include "data.h"
 #include "common.h"
-#include "hash_utils.h"     
+#include "hash_utils.h"
 #include "globals.h"
 #include "list_utils.h"
 #include <stdio.h>
@@ -9,9 +9,13 @@
 #include <stdlib.h>
 #include <stddef.h>
 
-/* 仅 account.c 内部使用：不要写进 account.h，也不要在其他 .c 里调用 */
-static const char *account_prompt_for_step(int step)
+/* 注册 id 单调递增，仅本文件使用 */
+static int account_next_id = 0;
+
+/* 供 common_input_multi_string_steps 使用，签名与 common.h 中 typedef 一致 */
+static const char *account_prompt_step(int step, void *userdata)
 {
+    (void)userdata;
     switch (step) {
     case 0:
         return "请输入用户名: ";
@@ -22,8 +26,10 @@ static const char *account_prompt_for_step(int step)
     }
 }
 
-static void account_copy_step_field(Account *account, int step, const char *buffer)
+static int account_apply_step(int step, const char *buffer, void *userdata)
 {
+    Account *account = (Account *)userdata;
+
     switch (step) {
     case 0:
         snprintf(account->use_name, sizeof(account->use_name), "%s", buffer);
@@ -34,15 +40,20 @@ static void account_copy_step_field(Account *account, int step, const char *buff
     default:
         break;
     }
+    return 1;
 }
-
+static int account_id_match(const void *node, const void *key)
+{
+    const Account *a = (const Account *)node;
+    const char *id = (const char *)key;
+    return strcmp(a->id, id) == 0;
+}
 static int account_username_match(const void *node, const void *key)
 {
     const Account *a = (const Account *)node;
     const char *username = (const char *)key;
     return strcmp(a->use_name, username) == 0;
 }
-
 Account *find_account_by_username(const char *username)
 {
     if (username == NULL)
@@ -55,34 +66,17 @@ Account *find_account_by_username(const char *username)
         account_username_match);
 }
 
-int input_account_data(Account *account){
-   char buffer[200];
-   if(account == NULL) return 0;
-   int step = 0;
-   printf("操作提示：输入 /b 可返回上一项；在用户名处直接回车可取消。\n");
-   while(step < 2){
-    const char *prompt = account_prompt_for_step(step);
-    if(input_string_ex(prompt, buffer, sizeof(buffer), step == 0, "输入不能为空，请重新输入。") <= 0){
-        printf("输入失败，请重新输入。\n");
-        continue;
-    }
-    if(strcmp(buffer, "/b") == 0){
-        if(step == 0){
-            printf("已经是第一项，无法再返回。\n");
-            continue;
-        }
-        else{
-            step--;
-            continue;
-        }
-    }
-    if(step == 0 && buffer[0] == '\0'){
-       return 0;
-    }
-    account_copy_step_field(account, step, buffer);
-    step++;
-}
-return 1;
+int input_account_data(Account *account)
+{
+    if (account == NULL)
+        return 0;
+    return common_input_multi_string_steps(
+        "操作提示：输入 /b 可返回上一项；在用户名处直接回车可取消。\n",
+        2,
+        "输入不能为空，请重新输入。",
+        account_prompt_step,
+        account_apply_step,
+        account);
 }
 
 int register_account(void)
@@ -118,4 +112,103 @@ int register_account(void)
     account_buckets[index] = acc;
     printf("注册成功，您的账号编号为：%010d\n", account_next_id);
     return ERR_OK;
+}
+int login_account(void)
+{
+    Account *new_account;
+    Account *found;
+
+    new_account = (Account *)malloc(sizeof(Account));
+    if (new_account == NULL)
+        return ERR_MEMORY;
+    memset(new_account, 0, sizeof(*new_account));
+
+    for (;;) {
+        printf("================登录================\n");
+        if (!input_account_data(new_account)) {
+            printf("取消登录\n");
+            free(new_account);
+            return ERR_INVALID_ACCOUNT;
+        }
+        found = find_account_by_username(new_account->use_name);
+        if (found == NULL) {
+            printf("未找到用户，请重新输入用户名或注册新用户\n");
+            continue;
+        }
+        if (strcmp(new_account->password, found->password) != 0) {
+            printf("密码错误，请重新输入密码\n");
+            continue;
+        }
+        printf("登录成功,欢迎用户%s\n", new_account->use_name);
+        current_user = found;
+        free(new_account);
+        return ERR_OK;
+    }
+}
+
+void logout_account(void)
+{
+    current_user = NULL;
+}
+int update_account_password(void)
+{
+    char old_pwd[50];
+    char new_pwd[50];
+    char confirm_pwd[50];
+    int phase = 0;
+
+    if (current_user == NULL) {
+        printf("请先登录。\n");
+        return ERR_PERMISSION;
+    }
+
+    while (1) {
+        if (phase == 0) {
+            if (input_string("请输入旧密码: ", old_pwd, sizeof(old_pwd), "密码不能为空。") <= 0) {
+                printf("输入取消或失败。\n");
+                return ERR_INVALID_ACCOUNT;
+            }
+            if (strcmp(current_user->password, old_pwd) != 0) {
+                printf("旧密码错误。请重新输入旧密码\n");
+                continue;
+            }
+            phase = 1;
+            continue;
+        }
+        break;
+    }
+
+    while (1) {
+        if (input_string("请输入新密码: ", new_pwd, sizeof(new_pwd), "密码不能为空。") <= 0) {
+            printf("输入取消。\n");
+            return ERR_INVALID_ACCOUNT;
+        }
+        if (strcmp(new_pwd, current_user->password) == 0) {
+            printf("新密码不能与旧密码相同。\n");
+            continue;
+        }
+        if (input_string("请再次输入新密码: ", confirm_pwd, sizeof(confirm_pwd), "密码不能为空。") <= 0) {
+            printf("输入取消。\n");
+            return ERR_INVALID_ACCOUNT;
+        }
+        if (strcmp(new_pwd, confirm_pwd) != 0) {
+            printf("两次输入的密码不一致。\n");
+            continue;
+        }
+        break;
+    }
+
+    snprintf(current_user->password, sizeof(current_user->password), "%s", new_pwd);
+    printf("密码修改成功。\n");
+    return ERR_OK;
+}
+Account* find_account_by_id(const char *id){
+    if (id == NULL)
+        return NULL;
+    return (Account *)common_hash_find_node(
+        (void **)account_buckets,
+        HASH_BUCKET_COUNT,
+        id,
+        offsetof(Account, next_hash),
+        account_id_match);
 }

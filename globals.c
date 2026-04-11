@@ -8,4 +8,4 @@ Book *book_head = NULL;
 Account *account_head = NULL;
 BorrowRecord *borrow_record_head = NULL;
 
-int account_next_id = 0;
+Account *current_user = NULL;
