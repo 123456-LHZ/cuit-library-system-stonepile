@@ -9,4 +9,5 @@ int delete_book(const char *isbn);                                //删除图书
 /* 返回本次列出的图书本数，>=0（当前无书时返回 0） */
 int list_books(void);
 int input_book_data(Book *book);
-void book_menu(void);
+/* 用户选 0 退出时返回 ERR_OK；供上层菜单链式使用 */
+int book_menu(void);

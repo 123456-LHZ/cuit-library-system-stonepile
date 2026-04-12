@@ -243,76 +243,95 @@ int list_books(void)
     }
     return count;
 }
-void book_menu(void)
+int book_menu(void)
 {
     char isbn[30];
-
-    for (;;) {
-        printf("================图书资源管理菜单===============\n");
-        printf("1. 增加新图书\n");
+    char x[100];
+    while (1) {
+        printf("================图书资源管理================\n");
+        printf("1. 增加图书\n");
         printf("2. 修改图书\n");
         printf("3. 删除图书\n");
-        printf("4. 盘点图书\n");
-        printf("0. 返回主菜单\n");
-        switch (input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入 0-4。")) {
-        case 1:
-            printf("请输入图书信息：\n");
-            Book book;
-            if (input_book_data(&book) == 0) {
-                printf("输入图书信息失败，请重新输入。\n");
-                continue;
+        printf("4. 查找图书\n");    
+        printf("5. 列出图书\n");
+        printf("0. 退出\n");
+        int choice = input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。");
+        switch (choice) {
+        case 1: {   
+            printf("请输入新图书的信息（在书号处直接回车可取消）：\n");
+            Book new_book;   // 局部变量，不是指针
+            if (input_book_data(&new_book) == 0) {
+                printf("取消增加图书。\n");
+                break;
             }
-            {
-                int rc = add_book(&book);
-                if (rc != ERR_OK)
-                    printf("增加图书失败（错误码 %d）。\n", rc);
-                else
-                    printf("增加图书成功。\n");
-            }
-            break;
-        case 2:
-            printf("请输入要修改的图书ISBN：\n");
-            if (input_string("ISBN: ", isbn, sizeof(isbn), "ISBN不能为空，请重新输入。") <= 0) {
-                printf("输入失败，请重新输入。\n");
-                continue;
-            }
-            {
-                int rc = update_book(isbn);
-                if (rc != ERR_OK)
-                    printf("修改图书失败（错误码 %d）。\n", rc);
-                else
-                    printf("修改图书成功。\n");
-            }
-            break;
-        case 3:
-            printf("请输入要删除的图书ISBN：\n");
-            if (input_string("ISBN: ", isbn, sizeof(isbn), "ISBN不能为空，请重新输入。") <= 0) {
-                printf("输入失败，请重新输入。\n");
-                continue;
-            }
-            {
-                int rc = delete_book(isbn);
-                if (rc != ERR_OK)
-                    printf("删除图书失败（错误码 %d）。\n", rc);
-                else
-                    printf("删除图书成功。\n");
-            }
-            break;
-        case 4: {
-            int n;
-            printf("盘点图书：\n");
-            n = list_books();
-            if (n < 0)
-                printf("盘点出错。\n");
+            int result = add_book(&new_book);
+            if (result == ERR_OK)
+                printf("增加图书成功。\n");
             else
-                printf("盘点完成，共 %d 本图书。\n", n);
+                printf("增加图书失败（错误码 %d）。\n", result);
+            break;
+        }
+        case 2: {
+            printf("请输入要修改的图书的ISBN（直接回车可取消操作）：\n");
+            if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
+                || isbn[0] == '\0') {
+                printf("取消修改图书。\n");
+                break;
+            }
+            int result = update_book(isbn);
+            if (result == ERR_OK)
+                printf("修改图书成功。\n");
+            else
+                printf("修改图书失败（错误码 %d）。\n", result);
+            break;
+        }
+        case 3: {
+            printf("请输入要删除的图书的ISBN（直接回车可取消操作）：\n");
+            if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "ISBN不能为空。") <= 0 || isbn[0] == '\0') {
+                printf("取消删除图书。\n");
+                break;
+            }
+            int result = delete_book(isbn);
+            if (result == ERR_OK)
+                printf("删除图书成功。\n");
+            else
+                printf("删除图书失败（错误码 %d）。\n", result);
+            break;
+        }
+        case 4: {
+            printf("请输入要查找的图书的ISBN（直接回车可取消操作）：\n");
+            if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
+                || isbn[0] == '\0') {
+                printf("取消查找图书。\n");
+                break;
+            }
+            Book *result = find_book_by_isbn(isbn);
+            if(result==NULL) printf("未找到图书。\n");
+            else{
+                printf("图书信息如下：\n");
+                printf("ISBN: %s\n", result->isbn);
+                printf("书名: %s\n", result->title);
+                printf("作者: %s\n", result->author);
+                printf("出版社: %s\n", result->publisher);
+                printf("库存: %d\n", result->total);
+                printf("借出: %d\n", result->borrowed);
+                printf("借出次数: %d\n", result->borrowe_count);
+            }
+            printf("按任意键返回图书资源管理菜单。\n");
+            input_string_ex(NULL, x, sizeof(x), 1, NULL);
+            break;
+        }
+        case 5: {
+            int count = list_books();
+            printf("共%d本图书。\n",count);
+            printf("按任意键返回图书资源管理菜单。\n");
+            input_string_ex(NULL, x, sizeof(x), 1, NULL);
             break;
         }
         case 0:
-            printf("返回主菜单。\n");
-            return;
+            printf("退出图书资源管理。\n");
+            return ERR_OK;
         default:
-            printf("输入错误，请重新输入。\n");
             break;
         }
     }

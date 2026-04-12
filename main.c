@@ -44,8 +44,8 @@ void main_menu(void)
     }
 }
 
-int main(void)
+/*nt main(void)
 {
     main_menu();
     return 0;
-}
+}*/

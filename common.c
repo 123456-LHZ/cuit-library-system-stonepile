@@ -5,6 +5,7 @@
 #include "common.h"
 #include <limits.h>
 #include <ctype.h>
+#include <math.h>
 /* 防止仅 "+" / "-" 等被 strtol 当成 0 却“看似解析完”的边界情况 */
 static int line_has_digit(const char *s)
 {
@@ -63,7 +64,7 @@ int input_int(const char *prompt, /* 输入时的提示语句 */
     char line[128];
     const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的整数。";
 
-    for (;;) {
+    while(1) {
         if (input_string_ex(prompt, line, sizeof(line), 0, err) <= 0)
             return 0;
 
@@ -94,10 +95,49 @@ int input_int(const char *prompt, /* 输入时的提示语句 */
             printf("%s\n", err);
             continue;
         }
-
         return (int)tmp;
     }
 }
+
+double input_float(const char *prompt, double min, double max, const char *error_msg)
+{
+    char line[128];
+    const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的数字。";
+
+    while (1) {
+        if (input_string_ex(prompt, line, sizeof(line), 0, err) <= 0)
+            return 0.0;
+
+        if (!line_has_digit(line)) {
+            printf("请输入数字（不能只含符号、字母或标点）。\n");
+            continue;
+        }
+
+        char *endptr = NULL;
+        errno = 0;
+        double tmp = strtod(line, &endptr);
+
+        if (errno == ERANGE || !isfinite(tmp)) {
+            printf("%s\n", err);
+            continue;
+        }
+
+        while (*endptr != '\0' && isspace((unsigned char)*endptr))
+            endptr++;
+
+        if (endptr == line || *endptr != '\0') {
+            printf("%s\n", err);
+            continue;
+        }
+
+        if (tmp < min || tmp > max) {
+            printf("%s\n", err);
+            continue;
+        }
+        return tmp;
+    }
+}
+
 int common_input_multi_string_steps(
     const char *hint_once,                       //开始的提示信息
     int step_count,                              //总共所需要的步骤数
