@@ -8,6 +8,31 @@
 #include "globals.h"
 #include "common.h"
 #include "list_utils.h"
+#include "errcodes.h"
+#include "account.h"
+
+static const char *book_category_name(BookCategory c)
+{
+    switch (c) {
+    case BOOK_CAT_LITERATURE:
+        return "文学";
+    case BOOK_CAT_SCIENCE_TECH:
+        return "科技";
+    case BOOK_CAT_HISTORY:
+        return "历史";
+    case BOOK_CAT_ART:
+        return "艺术";
+    case BOOK_CAT_EDUCATION:
+        return "教育";
+    case BOOK_CAT_ECONOMICS:
+        return "经济";
+    case BOOK_CAT_OTHER:
+        return "其他";
+    case BOOK_CAT_UNKNOWN:
+    default:
+        return "未分类";
+    }
+}
 
 static const char *book_prompt_step(int step, void *userdata)
 {
@@ -22,6 +47,8 @@ static const char *book_prompt_step(int step, void *userdata)
     case 3:
         return "请输入出版社: ";
     case 4:
+        return "请输入图书分类（1文学 2科技 3历史 4艺术 5教育 6经济 7其他）: ";
+    case 5:
         return "请输入本次入库数量（正整数）: ";
     default:
         return NULL;
@@ -53,6 +80,18 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
     }
     if (step == 4) {
         char *endptr = NULL;
+        long cat = strtol(buffer, &endptr, 10);
+        while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
+            endptr++;
+        if (endptr == buffer || (endptr != NULL && *endptr != '\0') || cat < (long)BOOK_CAT_LITERATURE || cat > (long)BOOK_CAT_OTHER) {
+            printf("分类请输入 1-7 之间的整数。\n");
+            return 0;
+        }
+        book->category = (BookCategory)cat;
+        return 1;
+    }
+    if (step == 5) {
+        char *endptr = NULL;
         long qty = strtol(buffer, &endptr, 10);
         while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
             endptr++;
@@ -66,13 +105,41 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
     return 0;
 }
 
+static int same_book_info(const Book *a, const Book *b)
+{
+    return (a->category == b->category &&
+            strcmp(a->title, b->title) == 0 &&
+            strcmp(a->author, b->author) == 0 &&
+            strcmp(a->publisher, b->publisher) == 0);
+}
+
+static int book_isbn_match(const void *node, const void *key)
+{
+    const Book *book = (const Book *)node;
+    const char *isbn = (const char *)key;
+    return strcmp(book->isbn, isbn) == 0;
+}
+
+Book *find_book_by_isbn(const char *isbn)
+{
+    if (isbn == NULL)
+        return NULL;
+    return (Book *)common_hash_find_node(
+        (void **)book_buckets,
+        HASH_BUCKET_COUNT,
+        isbn,
+        offsetof(Book, next_hash),
+        book_isbn_match);
+}
+
 int input_book_data(Book *book)
 {
     if (book == NULL)
         return 0;
+    memset(book, 0, sizeof(*book));
     if (!common_input_multi_string_steps(
             "录入提示：输入 /b 可返回上一项；在书号处直接回车可取消。\n",
-            5,
+            6,
             "输入不能为空，请重新输入。",
             book_prompt_step,
             book_apply_step,
@@ -86,30 +153,6 @@ int input_book_data(Book *book)
     book->prev_hash = NULL;
     return 1;
 }
-static int same_book_info(const Book *a, const Book *b)
-{
-    return (strcmp(a->title, b->title) == 0 &&
-    strcmp(a->author, b->author) == 0 &&
-    strcmp(a->publisher, b->publisher) == 0);
-}//比较两本书的信息是否相同
-
-static int book_isbn_match(const void *node, const void *key)
-{
-    const Book *book = (const Book *)node;
-    const char *isbn = (const char *)key;
-    return strcmp(book->isbn, isbn) == 0;
-}
-
-Book* find_book_by_isbn(const char *isbn){
-    if(isbn==NULL) return NULL;
-    return (Book *)common_hash_find_node(
-        (void **)book_buckets,
-        HASH_BUCKET_COUNT,
-        isbn,
-        offsetof(Book, next_hash),
-        book_isbn_match
-    );
-}//根据ISBN查找图书（哈希桶内冲突链）
 
 int add_book(const Book *new_book){
     if(new_book==NULL) return ERR_PARAM;
@@ -121,13 +164,16 @@ int add_book(const Book *new_book){
             return ERR_OK;
     }else{
         printf("检测到ISBN相同但图书信息不同，是否覆盖信息？(y/n): \n");
-        printf("旧的图书信息是：%s %s %s\n",exist->title,exist->author,exist->publisher);
-        printf("新的图书信息是：%s %s %s\n",new_book->title,new_book->author,new_book->publisher);
+        printf("旧的图书信息是：%s %s %s [%s]\n", exist->title, exist->author, exist->publisher,
+               book_category_name(exist->category));
+        printf("新的图书信息是：%s %s %s [%s]\n", new_book->title, new_book->author, new_book->publisher,
+               book_category_name(new_book->category));
         int confirm = common_confirm_yes_no("是否覆盖信息？(y/n)\n（输入1覆盖信息并累加库存，输入2不覆盖信息但添加数量，其他输入不覆盖信息且不添加数量）: ");
         if (confirm == 1) {
             snprintf(exist->title,sizeof(exist->title),"%s",new_book->title);
             snprintf(exist->author,sizeof(exist->author),"%s",new_book->author);
             snprintf(exist->publisher,sizeof(exist->publisher),"%s",new_book->publisher);
+            exist->category = new_book->category;
             exist->total += new_book->total;
             return ERR_OK;
         }else if(confirm == 2){
@@ -171,10 +217,11 @@ int update_book(const char *isbn){
     printf("书名: %s\n", target->title);
     printf("作者: %s\n", target->author);
     printf("出版社: %s\n", target->publisher);
+    printf("分类: %s\n", book_category_name(target->category));
     while (1) {
         int result = input_int(
-            "请选择要修改的字段（不修改请输入0）\n1.书名\n2.作者\n3.出版社\n0.退出: ",
-            0, 3, "请输入0-3之间的整数。"
+            "请选择要修改的字段（不修改请输入0）\n1.书名\n2.作者\n3.出版社\n4.分类\n0.退出: ",
+            0, 4, "请输入0-4之间的整数。"
         );
         switch (result) {
             case 1:
@@ -192,6 +239,17 @@ int update_book(const char *isbn){
                     return ERR_INVALID_BOOK;
                 printf("出版社已更新为：%s\n", target->publisher);
                 break;
+            case 4: {
+                int c = input_int(
+                    "请输入新分类（1文学 2科技 3历史 4艺术 5教育 6经济 7其他）: ",
+                    (int)BOOK_CAT_LITERATURE, (int)BOOK_CAT_OTHER,
+                    "请输入1-7之间的整数。");
+                if (c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER)
+                    return ERR_INVALID_BOOK;
+                target->category = (BookCategory)c;
+                printf("分类已更新为：%s\n", book_category_name(target->category));
+                break;
+            }
             case 0:
                 return ERR_OK;
             default:
@@ -224,18 +282,19 @@ int list_books(void)
     Book *current = book_head;
     int count = 0;
 
-    printf("--------------图书列表--------------\n");
+    printf("==============图书列表==============\n");
     if (current == NULL) {
         printf("（暂无图书）\n");
         return 0;
     }
     while (current != NULL) {
         count++;
-        printf("------------第%d本图书信息------------\n", count);
+        printf("==========第%d本图书信息==========\n", count);
         printf("ISBN: %s\n", current->isbn);
         printf("书名: %s\n", current->title);
         printf("作者: %s\n", current->author);
         printf("出版社: %s\n", current->publisher);
+        printf("分类: %s\n", book_category_name(current->category));
         printf("库存: %d\n", current->total);
         printf("借出: %d\n", current->borrowed);
         printf("借出次数: %d\n", current->borrowe_count);
@@ -247,8 +306,9 @@ int book_menu(void)
 {
     char isbn[30];
     char x[100];
+    if(check_account_status(current_user,1)!=ERR_OK) return ERR_PERMISSION;
     while (1) {
-        printf("================图书资源管理================\n");
+        printf("===========图书资源管理===========\n");
         printf("1. 增加图书\n");
         printf("2. 修改图书\n");
         printf("3. 删除图书\n");
@@ -313,6 +373,7 @@ int book_menu(void)
                 printf("书名: %s\n", result->title);
                 printf("作者: %s\n", result->author);
                 printf("出版社: %s\n", result->publisher);
+                printf("分类: %s\n", book_category_name(result->category));
                 printf("库存: %d\n", result->total);
                 printf("借出: %d\n", result->borrowed);
                 printf("借出次数: %d\n", result->borrowe_count);

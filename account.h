@@ -1,8 +1,8 @@
 #pragma once
-#define USER_ROLE_READER 0
 #include "data.h"
 #include "errcodes.h"
-
+int check_account_status(Account* account,int role);
+//判断账户状态函数，1表示正常，0表示锁定，-1表示不存在
 int register_account(void); //注册账户
 /* 成功登录后仅通过全局 current_user 表示当前用户（指向表内结点） */
 int login_account(void);

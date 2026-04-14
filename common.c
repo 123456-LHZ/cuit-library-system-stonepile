@@ -18,42 +18,48 @@ static int line_has_digit(const char *s)
     return 0;
 }
 
-int equals_ignore_case_ascii(const char *a, const char *b)
+int input_string_ex(const char *prompt, //输入时的提示语句
+    char *buffer,  //承接数据的变量
+    int size,    //承接数据的大小
+     int allow_empty,//是否允许输入空字符串（0表示不允许，1表示允许）
+      const char *error_msg)//输入为无效时的输出的提示错误信息
 {
-    unsigned char ca, cb;
-    if (a == NULL || b == NULL) return 0;
-    while (*a != '\0' && *b != '\0') {
-        ca = (unsigned char)*a;
-        cb = (unsigned char)*b;
-        if (tolower(ca) != tolower(cb)) return 0;
-        a++;
-        b++;
+    if (buffer == NULL || size <= 0)//判断承接数据的变量是否为空，承接数据的大小是否大于0
+        return -1;   
+    const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的字符串。";//设置基础的输入非法时的输出的提示错误信息
+    while (1)//循环输入，直到输入的字符串符合要求为止
+    {
+        if (prompt != NULL)//如果提示语句不为空，则输出提示语句
+        {
+            printf("%s", prompt);//输出提示语句
+            fflush(stdout);//刷新缓冲区（作用：通过将缓冲区的数据强制溢出，将数据立即输出）
+        }
+        if (fgets(buffer, size, stdin) == NULL)//从标准输入流中读取一行数据，并将其存储到buffer中
+        {
+            return 0;//如果读取失败，则返回0
+        }
+        int has_newline = (strchr(buffer, '\n') != NULL);//判断buffer中是否包含换行符
+        // 去除换行符
+        buffer[strcspn(buffer, "\n")] = '\0';//将buffer中的换行符替换为'\0'
+        // 如果未包含换行符，说明输入被截断，清空剩余缓冲区
+        if (!has_newline)
+        {
+            int c;
+            while ((c = getchar()) != '\n' && c != EOF);
+        }
+        if (!allow_empty && strlen(buffer) == 0)//如果输入的字符串为空，则输出错误信息
+        {
+            printf("%s\n", err);
+            continue;
+        }
+        break;
     }
-    return (*a == '\0' && *b == '\0');
-}//判断两个字符串是否相等，忽略大小写
-int common_confirm_yes_no(const char *prompt)
+    return 1;
+}
+
+int input_string(const char *prompt, char *buffer, int size, const char *error_msg)
 {
-    char line[32];
-    if (prompt != NULL) {
-        printf("%s", prompt);
-        fflush(stdout);
-    }
-    if (input_string_ex(NULL, line, sizeof(line), 0, "输入无效，请输入 y/yes/是 或 n/no/否。") <= 0) {
-        return 0;
-    }
-    if (strcmp(line, "1") == 0 ||
-        equals_ignore_case_ascii(line, "y") ||
-        equals_ignore_case_ascii(line, "yes") ||
-        strcmp(line, "是") == 0) {
-        return 1;
-    }
-    if (strcmp(line, "2") == 0 ||
-        equals_ignore_case_ascii(line, "n") ||
-        equals_ignore_case_ascii(line, "no") ||
-        strcmp(line, "否") == 0) {
-        return 2;
-    }
-    return 0;
+    return input_string_ex(prompt, buffer, size, 0, error_msg);
 }
 
 int input_int(const char *prompt, /* 输入时的提示语句 */
@@ -138,6 +144,45 @@ double input_float(const char *prompt, double min, double max, const char *error
     }
 }
 
+int equals_ignore_case_ascii(const char *a, const char *b)
+{
+    unsigned char ca, cb;
+    if (a == NULL || b == NULL) return 0;
+    while (*a != '\0' && *b != '\0') {
+        ca = (unsigned char)*a;
+        cb = (unsigned char)*b;
+        if (tolower(ca) != tolower(cb)) return 0;
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}//判断两个字符串是否相等，忽略大小写
+
+int common_confirm_yes_no(const char *prompt)
+{
+    char line[32];
+    if (prompt != NULL) {
+        printf("%s", prompt);
+        fflush(stdout);
+    }
+    if (input_string_ex(NULL, line, sizeof(line), 0, "输入无效，请输入 y/yes/是 或 n/no/否。") <= 0) {
+        return 0;
+    }
+    if (strcmp(line, "1") == 0 ||
+        equals_ignore_case_ascii(line, "y") ||
+        equals_ignore_case_ascii(line, "yes") ||
+        strcmp(line, "是") == 0) {
+        return 1;
+    }
+    if (strcmp(line, "2") == 0 ||
+        equals_ignore_case_ascii(line, "n") ||
+        equals_ignore_case_ascii(line, "no") ||
+        strcmp(line, "否") == 0) {
+        return 2;
+    }
+    return 0;
+}
+
 int common_input_multi_string_steps(
     const char *hint_once,                       //开始的提示信息
     int step_count,                              //总共所需要的步骤数
@@ -173,47 +218,4 @@ int common_input_multi_string_steps(
         step++;
     }
     return 1;
-}
-
-int input_string_ex(const char *prompt, //输入时的提示语句
-    char *buffer,  //承接数据的变量
-    int size,    //承接数据的大小
-     int allow_empty,//是否允许输入空字符串（0表示不允许，1表示允许）
-      const char *error_msg)//输入为无效时的输出的提示错误信息
-{
-    if (buffer == NULL || size <= 0)//判断承接数据的变量是否为空，承接数据的大小是否大于0
-        return -1;   
-    const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的字符串。";//设置基础的输入非法时的输出的提示错误信息
-    while (1)//循环输入，直到输入的字符串符合要求为止
-    {
-        if (prompt != NULL)//如果提示语句不为空，则输出提示语句
-        {
-            printf("%s", prompt);//输出提示语句
-            fflush(stdout);//刷新缓冲区（作用：通过将缓冲区的数据强制溢出，将数据立即输出）
-        }
-        if (fgets(buffer, size, stdin) == NULL)//从标准输入流中读取一行数据，并将其存储到buffer中
-        {
-            return 0;//如果读取失败，则返回0
-        }
-        int has_newline = (strchr(buffer, '\n') != NULL);//判断buffer中是否包含换行符
-        // 去除换行符
-        buffer[strcspn(buffer, "\n")] = '\0';//将buffer中的换行符替换为'\0'
-        // 如果未包含换行符，说明输入被截断，清空剩余缓冲区
-        if (!has_newline)
-        {
-            int c;
-            while ((c = getchar()) != '\n' && c != EOF);
-        }
-        if (!allow_empty && strlen(buffer) == 0)//如果输入的字符串为空，则输出错误信息
-        {
-            printf("%s\n", err);
-            continue;
-        }
-        break;
-    }
-    return 1;
-}
-int input_string(const char *prompt, char *buffer, int size, const char *error_msg)
-{
-    return input_string_ex(prompt, buffer, size, 0, error_msg);
 }

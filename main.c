@@ -9,8 +9,8 @@ static int read_menu_choice(void)
 }
 void main_menu(void)
 {
-    for (;;) {
-        printf("================主菜单===============\n");
+   while(1) {
+        printf("===============主菜单================\n");
         printf("1. 图书资源管理\n");
         printf("2. 读者服务管理\n");
         printf("3. 数据统计管理\n");
@@ -20,7 +20,7 @@ void main_menu(void)
         printf("0. 退出系统\n");
         switch (read_menu_choice()) {
         case 1:
-            printf("进入图书资源管理\n");
+            book_menu();
             break;
         case 2:
             printf("进入读者服务管理\n");
@@ -35,7 +35,7 @@ void main_menu(void)
             printf("进入自助服务管理\n");
             break;
         case 6:
-            printf("进入账户管理系统\n");
+            account_menu();
             break;
         case 0:
             printf("退出系统\n");
@@ -43,9 +43,8 @@ void main_menu(void)
         }
     }
 }
-
-/*nt main(void)
+int main(void)
 {
     main_menu();
     return 0;
-}*/
+}

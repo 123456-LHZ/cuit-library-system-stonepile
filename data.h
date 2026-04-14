@@ -1,10 +1,24 @@
 #pragma once
 #include <time.h>
+
+/* 图书分类（用于检索与展示；未录入或非法值时可视为未分类） */
+typedef enum {
+	BOOK_CAT_UNKNOWN = 0,
+	BOOK_CAT_LITERATURE,   /* 文学 */
+	BOOK_CAT_SCIENCE_TECH, /* 科技 */
+	BOOK_CAT_HISTORY,      /* 历史 */
+	BOOK_CAT_ART,          /* 艺术 */
+	BOOK_CAT_EDUCATION,    /* 教育 */
+	BOOK_CAT_ECONOMICS,    /* 经济 */
+	BOOK_CAT_OTHER         /* 其他 */
+} BookCategory;
+
 typedef struct book {
 	char isbn[30];         //图书的唯一的isbn编号
 	char title[100];       //图书的名字
 	char author[50];       //作者的名字
 	char publisher[50];    //出版社的名称
+	BookCategory category; //图书分类（枚举）
 	int total;             //总的图书的存量
 	int borrowed;          //现在所借出的数量
 	int borrowe_count;     //所借出的总次数
