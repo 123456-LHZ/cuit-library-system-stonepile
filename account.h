@@ -4,7 +4,7 @@
 int check_account_status(Account* account,int role);
 //判断账户状态函数，1表示正常，0表示锁定，-1表示不存在
 int register_account(void); //注册账户
-/* 成功登录后仅通过全局 current_user 表示当前用户（指向表内结点） */
+
 int login_account(void);
 void logout_account(void);
 int update_account_password(void); //修改账户密码

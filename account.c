@@ -9,15 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stddef.h>
-
-/* -------------------------------------------------------------------------- */
-/* 本文件内部：静态数据与分步录入/哈希辅助函数 */
-/* -------------------------------------------------------------------------- */
-
-/* 注册 id 单调递增，仅本文件使用 */
 static int account_next_id = 0;
-
-/* 供 common_input_multi_string_steps 使用，签名与 common.h 中 typedef 一致 */
 static const char *account_prompt_step(int step, void *userdata)
 {
     (void)userdata;
@@ -30,7 +22,6 @@ static const char *account_prompt_step(int step, void *userdata)
         return NULL;
     }
 }
-
 static int account_apply_step(int step, const char *buffer, void *userdata)
 {
     Account *account = (Account *)userdata;
@@ -47,25 +38,19 @@ static int account_apply_step(int step, const char *buffer, void *userdata)
     }
     return 1;
 }
-
-static int account_id_match(const void *node, const void *key)
+static int account_id_match(const void *node, const void *key)//比较id是否相同
 {
     const Account *a = (const Account *)node;
     const char *id = (const char *)key;
     return strcmp(a->id, id) == 0;
 }
 
-static int account_username_match(const void *node, const void *key)
+static int account_username_match(const void *node, const void *key)//比较用户名是否相同
 {
     const Account *a = (const Account *)node;
     const char *username = (const char *)key;
     return strcmp(a->use_name, username) == 0;
 }
-
-/* -------------------------------------------------------------------------- */
-/* 权限与查找 */
-/* -------------------------------------------------------------------------- */
-
 int check_account_status(Account *account, int role)
 {
     char pause_buf[8];
@@ -117,10 +102,6 @@ Account *find_account_by_id(const char *id)
         account_id_match);
 }
 
-/* -------------------------------------------------------------------------- */
-/* 录入与普通用户：注册 / 登录 / 登出 / 改密 */
-/* -------------------------------------------------------------------------- */
-
 int input_account_data(Account *account)
 {
     if (account == NULL)
@@ -151,20 +132,21 @@ int register_account(void)
     }
     account_next_id++;
     snprintf(acc->id, sizeof(acc->id), "%d", account_next_id);
+    acc->borrow_limit = 10;
+    acc->borrow_count = 0;
     acc->fine = 0.0;
     acc->role = 0;
     acc->borrow_num = 0;
-    acc->prev = NULL;
-    acc->next = account_head;
-    if (account_head != NULL)
-        account_head->prev = acc;
-    account_head = acc;
-    int index = hash_bucket_index(acc->use_name, HASH_BUCKET_COUNT);
-    acc->prev_hash = NULL;
-    acc->next_hash = account_buckets[index];
-    if (account_buckets[index] != NULL)
-        account_buckets[index]->prev_hash = acc;
-    account_buckets[index] = acc;
+    if (!common_dlist_push_front((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next))) {
+        free(acc);
+        return ERR_MEMORY;
+    }
+    if (!common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, acc->use_name, acc,
+        offsetof(Account, prev_hash), offsetof(Account, next_hash))) {
+        (void)common_slist_remove_node((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next));
+        free(acc);
+        return ERR_MEMORY;
+    }
     account_count++;
     printf("注册成功，您的账号编号为：%010d\n", account_next_id);
     return ERR_OK;
@@ -214,7 +196,6 @@ int update_account_password(void)
     char new_pwd[50];
     char confirm_pwd[50];
     int phase = 0;
-
     if (current_user == NULL) {
         printf("请先登录。\n");
         return ERR_PERMISSION;
@@ -261,19 +242,17 @@ int update_account_password(void)
     return ERR_OK;
 }
 
-/* -------------------------------------------------------------------------- */
-/* 管理员：改资料 / 删除 / 列表 */
-/* -------------------------------------------------------------------------- */
 
 int update_account_info(Account *account)
 {
     if (account == NULL)
         return ERR_PARAM;
-    printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书次数为：%d，罚款金额为：%f\n",
-           account->use_name, account->password, account->role, account->borrow_num, account->fine);
+    printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f\n",
+           account->use_name, account->password, account->role, account->borrow_num,
+           account->borrow_count, account->borrow_limit, account->fine);
     while (1) {
-        printf("请输入要修改的信息：1.用户名 2.密码 3.角色 4.借书次数 5.罚款金额 0.确定并退出\n");
-        int choice = input_int("请输入要修改的信息：", 0, 5, "输入错误，请输入0-5。");
+        printf("请输入要修改的信息：1.用户名 2.密码 3.角色 4.借书总次数 5.当前在借数量 6.借阅上限 7.罚款金额 0.确定并退出\n");
+        int choice = input_int("请输入要修改的信息：", 0, 7, "输入错误，请输入0-7。");
         switch (choice) {
         case 1:
             input_string("请输入新的用户名：", account->use_name, sizeof(account->use_name), "用户名不能为空。");
@@ -288,11 +267,18 @@ int update_account_info(Account *account)
             account->borrow_num = input_int("请输入新的借书次数：", 0, 1000000000, "输入错误，请输入0-1000000000。");
             break;
         case 5:
+            account->borrow_count = input_int("请输入当前在借数量：", 0, 1000000000, "输入错误，请输入0-1000000000。");
+            break;
+        case 6:
+            account->borrow_limit = input_int("请输入借阅上限：", 1, 1000000000, "输入错误，请输入1-1000000000。");
+            break;
+        case 7:
             account->fine = input_float("请输入新的罚款金额：", 0.0, 1000000000.0, "输入错误，请输入0.0-1000000000.0。");
             break;
         case 0:
-            printf("修改成功，新的账户信息为：%s %s %d %d %f\n",
-                   account->use_name, account->password, account->role, account->borrow_num, account->fine);
+            printf("修改成功，新的账户信息为：%s %s role=%d borrow_num=%d borrow_count=%d borrow_limit=%d fine=%f\n",
+                   account->use_name, account->password, account->role, account->borrow_num,
+                   account->borrow_count, account->borrow_limit, account->fine);
             printf("是否继续修改？(输入1继续修改，输入0确定并退出)\n");
             if (input_int("请输入要继续修改的信息：", 0, 1, "输入错误，请输入0-1。") == 0) {
                 return ERR_OK;
@@ -311,9 +297,9 @@ int delete_account(Account *account)
     if (account == NULL)
         return ERR_PARAM;
 
-    printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书次数为：%d，罚款金额为：%f\n",
+    printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f\n",
            account->use_name, account->password, account->role,
-           account->borrow_num, account->fine);
+           account->borrow_num, account->borrow_count, account->borrow_limit, account->fine);
 
     int choice = input_int("是否删除此账户？(输入1删除，输入0取消)", 0, 1,
                            "输入错误，请输入0-1。");
@@ -359,18 +345,16 @@ int list_accounts(void)
     while (current != NULL) {
         count++;
         printf("==========第%d个账户信息==========\n", count);
-        printf("用户名为：%s，密码为：%s，角色为：%d，借书次数为：%d，罚款金额为：%f,id: %s\n",
-               current->use_name, current->password, current->role, current->borrow_num, current->fine, current->id);
+        printf("用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f,id: %s\n",
+               current->use_name, current->password, current->role, current->borrow_num,
+               current->borrow_count, current->borrow_limit, current->fine, current->id);
         printf("========================================\n");
         current = current->next;
     }
     return ERR_OK;
 }
 
-/* -------------------------------------------------------------------------- */
-/* 菜单（管理员子菜单仅在本文件内使用） */
-/* -------------------------------------------------------------------------- */
-//选择查找账户的选择（1表示用户名，2表示id。0表示退出）
+
 static Account *select_find_account_type(void)
 {
     while (1) {
@@ -424,8 +408,9 @@ static int account_admin_menu(void)
             Account *account = select_find_account_type();
             if (account == NULL)
                 continue;
-            printf("找到账户，用户名为：%s\n密码为：%s\n角色为：%d\n借书次数为：%d\n罚款金额为：%f\nid: %s\n",
-                   account->use_name, account->password, account->role, account->borrow_num, account->fine, account->id);
+            printf("找到账户，用户名为：%s\n密码为：%s\n角色为：%d\n借书总次数为：%d\n当前在借数量为：%d\n借阅上限为：%d\n罚款金额为：%f\nid: %s\n",
+                   account->use_name, account->password, account->role, account->borrow_num,
+                   account->borrow_count, account->borrow_limit, account->fine, account->id);
             break;
         }
         case 2: {

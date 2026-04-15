@@ -1,6 +1,15 @@
 #pragma once
 #include <stddef.h>
 int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset);
+int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t next_offset);
+int common_hash_push_front(
+    void **buckets,
+    int bucket_count,
+    const char *key,
+    void *node,
+    size_t prev_offset,
+    size_t next_offset
+);
 void* common_hash_find_node(
     void **buckets,
     int bucket_count,

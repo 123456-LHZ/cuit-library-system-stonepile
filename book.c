@@ -4,13 +4,30 @@
 #include <stdio.h>
 #include "data.h"
 #include "book.h"
-#include "hash_utils.h"
 #include "globals.h"
 #include "common.h"
 #include "list_utils.h"
 #include "errcodes.h"
 #include "account.h"
-
+typedef struct book_score{
+    Book book;
+    int score;
+}BookScore;
+static int count_occurrences(const char *str, const char *keyword)
+{
+    int count = 0;
+    const char *pos = str;
+    while ((pos = strstr(pos, keyword)) != NULL) {
+        count++;
+        pos += strlen(keyword);
+    }
+    return count;
+}
+static int compare_score_desc(const void* a,const void* b){
+    const BookScore *score_a = (const BookScore *)a;
+    const BookScore *score_b = (const BookScore *)b;
+    return score_b->score - score_a->score;
+}
 static const char *book_category_name(BookCategory c)
 {
     switch (c) {
@@ -32,6 +49,42 @@ static const char *book_category_name(BookCategory c)
     default:
         return "未分类";
     }
+}
+static int calculate_book_score(Book *book, const char *keyword)
+{
+    if (book == NULL || keyword == NULL || keyword[0] == '\0')
+        return 0;
+    char kw_copy[100];
+    snprintf(kw_copy, sizeof(kw_copy), "%s", keyword);
+    int total_score = 0;
+    const int weight_title = 5;
+    const int weight_author = 3;
+    const int weight_publisher = 2;
+    const int weight_category = 2;
+    const int weight_isbn = 1;
+    const char *cat_name = book_category_name(book->category);
+    char *p = kw_copy;
+    while (*p != '\0') {
+        p += strspn(p, " \t\r\n");
+        if (*p == '\0')
+            break;
+        size_t len = strcspn(p, " \t\r\n");
+        if (len >= 2) {
+            char token[100];
+            if (len >= sizeof(token))
+                len = sizeof(token) - 1;
+            memcpy(token, p, len);
+            token[len] = '\0';
+
+            total_score += count_occurrences(book->title, token) * weight_title;
+            total_score += count_occurrences(book->author, token) * weight_author;
+            total_score += count_occurrences(book->publisher, token) * weight_publisher;
+            total_score += count_occurrences(cat_name, token) * weight_category;
+            total_score += count_occurrences(book->isbn, token) * weight_isbn;
+        }
+        p += len;
+    }
+    return total_score;
 }
 
 static const char *book_prompt_step(int step, void *userdata)
@@ -113,7 +166,7 @@ static int same_book_info(const Book *a, const Book *b)
             strcmp(a->publisher, b->publisher) == 0);
 }
 
-static int book_isbn_match(const void *node, const void *key)
+ int book_isbn_match(const void *node, const void *key)
 {
     const Book *book = (const Book *)node;
     const char *isbn = (const char *)key;
@@ -188,23 +241,19 @@ int add_book(const Book *new_book){
 }
     Book* new_node=(Book*)malloc(sizeof(Book));
     if(new_node==NULL) return ERR_MEMORY;
-    int index=hash_bucket_index(new_book->isbn,HASH_BUCKET_COUNT);
     memcpy(new_node,new_book,sizeof(Book));
 
-    /* 插入全局双向链表（头插） */
-    new_node->prev = NULL;
-    new_node->next = book_head;
-    if (book_head != NULL) {
-        book_head->prev = new_node;
+    if (!common_dlist_push_front((void **)&book_head, new_node, offsetof(Book, prev), offsetof(Book, next))) {
+        free(new_node);
+        return ERR_MEMORY;
     }
-    book_head = new_node;
-    /* 插入哈希桶双向链表（头插） */
-    new_node->prev_hash = NULL;
-    new_node->next_hash = book_buckets[index];
-    if (book_buckets[index] != NULL) {
-        book_buckets[index]->prev_hash = new_node;
+    if (!common_hash_push_front((void **)book_buckets, HASH_BUCKET_COUNT, new_book->isbn, new_node,
+        offsetof(Book, prev_hash), offsetof(Book, next_hash))) {
+        (void)common_slist_remove_node((void **)&book_head, new_node, offsetof(Book, prev), offsetof(Book, next));
+        free(new_node);
+        return ERR_MEMORY;
     }
-    book_buckets[index] = new_node;
+    book_count++;
     return ERR_OK;
 }//增加新图书
 int update_book(const char *isbn){
@@ -275,6 +324,8 @@ int delete_book(const char *isbn){
         offsetof(Book,next_hash)
     )==0) return ERR_MEMORY;
     free(target);
+    if (book_count > 0)
+        book_count--;
     return ERR_OK;
 }//删除图书
 int list_books(void)
@@ -285,6 +336,7 @@ int list_books(void)
     printf("==============图书列表==============\n");
     if (current == NULL) {
         printf("（暂无图书）\n");
+        printf("当前图书总数：%d\n", book_count);
         return 0;
     }
     while (current != NULL) {
@@ -300,11 +352,57 @@ int list_books(void)
         printf("借出次数: %d\n", current->borrowe_count);
         current = current->next;
     }
+    printf("当前图书总数：%d\n", book_count);
     return count;
+}
+int search_book_by_keyword(const char *keyword){
+    if(keyword==NULL || keyword[0]=='\0' || strspn(keyword, " \t\r\n") == strlen(keyword)) {
+        printf("关键字不能为空。\n");
+        return ERR_PARAM;
+    }
+    if(book_count==0){
+        printf("暂无图书。\n");
+        return ERR_NOT_FOUND;
+    }
+    BookScore *book_scores = (BookScore*)malloc(book_count*sizeof(BookScore));
+    if (book_scores == NULL) {
+        printf("内存不足，无法完成搜索。\n");
+        return ERR_MEMORY;
+    }
+    Book* p=book_head;
+    int index=0;
+    while(p!=NULL){
+        int score=calculate_book_score(p,keyword);
+        if(score>0 && index < book_count){
+            book_scores[index].book=*p;
+            book_scores[index].score=score;
+            index++;
+        }
+        p=p->next;
+    }
+    if(index==0){
+        printf("未找到匹配的图书。\n");
+        free(book_scores);
+        return ERR_NOT_FOUND;
+    }
+    qsort(book_scores,index,sizeof(BookScore),compare_score_desc);
+    printf("==============搜索结果==============\n");
+    for(int i=0;i<index;i++){
+        printf("==========第%d本图书信息==========\n", i+1);
+        printf("ISBN: %s\n", book_scores[i].book.isbn);
+        printf("书名: %s\n", book_scores[i].book.title);
+        printf("作者: %s\n", book_scores[i].book.author);
+        printf("出版社: %s\n", book_scores[i].book.publisher);
+        printf("分类: %s\n", book_category_name(book_scores[i].book.category));
+    }
+    printf("共%d本图书。\n",index);
+    free(book_scores);
+    return ERR_OK;
 }
 int book_menu(void)
 {
     char isbn[30];
+    char keyword[100];
     char x[100];
     if(check_account_status(current_user,1)!=ERR_OK) return ERR_PERMISSION;
     while (1) {
@@ -314,8 +412,9 @@ int book_menu(void)
         printf("3. 删除图书\n");
         printf("4. 查找图书\n");    
         printf("5. 列出图书\n");
+        printf("6. 关键字搜索图书\n");
         printf("0. 退出\n");
-        int choice = input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。");
+        int choice = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
         switch (choice) {
         case 1: {   
             printf("请输入新图书的信息（在书号处直接回车可取消）：\n");
@@ -385,6 +484,18 @@ int book_menu(void)
         case 5: {
             int count = list_books();
             printf("共%d本图书。\n",count);
+            printf("按任意键返回图书资源管理菜单。\n");
+            input_string_ex(NULL, x, sizeof(x), 1, NULL);
+            break;
+        }
+        case 6: {
+            printf("请输入搜索关键字（可输入多个词，用空格分隔；直接回车可取消）：\n");
+            if (input_string_ex("关键字: ", keyword, sizeof(keyword), 1, "读取输入失败，请重试。") <= 0
+                || keyword[0] == '\0') {
+                printf("取消关键字搜索。\n");
+                break;
+            }
+            (void)search_book_by_keyword(keyword);
             printf("按任意键返回图书资源管理菜单。\n");
             input_string_ex(NULL, x, sizeof(x), 1, NULL);
             break;

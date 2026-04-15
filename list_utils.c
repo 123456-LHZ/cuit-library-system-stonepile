@@ -1,6 +1,38 @@
 #include "list_utils.h"
 #include <stddef.h>
 #include "hash_utils.h"
+int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t next_offset)
+{
+    if (head == NULL || node == NULL || prev_offset == next_offset) {
+        return 0;
+    }
+    unsigned char *node_base = (unsigned char *)node;
+    void **node_prev = (void **)(node_base + prev_offset);
+    void **node_next = (void **)(node_base + next_offset);
+    *node_prev = NULL;
+    *node_next = *head;
+    if (*head != NULL) {
+        unsigned char *head_base = (unsigned char *)(*head);
+        void **head_prev = (void **)(head_base + prev_offset);
+        *head_prev = node;
+    }
+    *head = node;
+    return 1;
+}
+int common_hash_push_front(
+    void **buckets,
+    int bucket_count,
+    const char *key,
+    void *node,
+    size_t prev_offset,
+    size_t next_offset
+){
+    if (buckets == NULL || bucket_count <= 0 || key == NULL || node == NULL || prev_offset == next_offset) {
+        return 0;
+    }
+    int index = hash_bucket_index(key, bucket_count);
+    return common_dlist_push_front((void **)&buckets[index], node, prev_offset, next_offset);
+}
 int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset)
 {
     if (phead == NULL || target == NULL) {

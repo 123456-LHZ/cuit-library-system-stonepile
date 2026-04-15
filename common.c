@@ -6,7 +6,7 @@
 #include <limits.h>
 #include <ctype.h>
 #include <math.h>
-/* 防止仅 "+" / "-" 等被 strtol 当成 0 却“看似解析完”的边界情况 */
+//防止仅 "+" / "-" 等被 strtol 当成 0 却“看似解析完”的边界情况 
 static int line_has_digit(const char *s)
 {
     if (s == NULL)
@@ -65,7 +65,7 @@ int input_string(const char *prompt, char *buffer, int size, const char *error_m
 int input_int(const char *prompt, /* 输入时的提示语句 */
     int min, /* 允许的最小值 */
     int max, /* 允许的最大值 */
-    const char *error_msg) /* 非法时的提示；EOF 时仍返回 0，与合法输入 0 二义性见 common.h 注释 */
+    const char *error_msg) 
 {
     char line[128];
     const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的整数。";
