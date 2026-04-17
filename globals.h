@@ -9,4 +9,5 @@ extern Account *account_head;
 extern BorrowRecord *borrow_record_head;
 extern int account_count;
 extern int book_count;
+extern int borrow_record_count ;
 extern Account *current_user;

@@ -3,8 +3,6 @@ void reader_menu(void);
 //以下是所有的普通读者的可用功能
 int borrow_book(const char *isbn);//借阅书籍
 int return_book(const char *isbn);//归还书籍
-int renew_book(const char *isbn);//续借书籍
-int reserve_book(const char *isbn);//预约书籍
 int list_my_borrow_records(void);//查看我的借阅记录
 //以下是管理员所能使用的功能
 int list_all_borrow_records(void);	//列出所有借阅记录（全部）	

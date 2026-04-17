@@ -6,6 +6,7 @@
 #include "book.h"
 #include "globals.h"
 #include "common.h"
+#include "input_steps.h"
 #include "list_utils.h"
 #include "errcodes.h"
 #include "account.h"
@@ -404,7 +405,11 @@ int book_menu(void)
     char isbn[30];
     char keyword[100];
     char x[100];
-    if(check_account_status(current_user,1)!=ERR_OK) return ERR_PERMISSION;
+    Account *user = account_get_current_user();
+    if(check_account_status(user,1)!=ERR_OK){
+        printf("您没有权限访问此功能,请使用管理员账户登录\n");
+        return ERR_PERMISSION;
+    }
     while (1) {
         printf("===========图书资源管理===========\n");
         printf("1. 增加图书\n");

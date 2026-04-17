@@ -17,6 +17,9 @@
                 "${workspaceFolder}/list_utils.c",
                 "${workspaceFolder}/globals.c",
                 "${workspaceFolder}/account.c",
+                "${workspaceFolder}/read.c",
+                "${workspaceFolder}/record.c",
+                "${workspaceFolder}/input_steps.c",
                 "-o",
                 "${workspaceFolder}/main"
             ],
@@ -33,6 +36,9 @@
                     "${workspaceFolder}/list_utils.c",
                     "${workspaceFolder}/globals.c",
                     "${workspaceFolder}/account.c",
+                    "${workspaceFolder}/read.c",
+                    "${workspaceFolder}/record.c",
+                    "${workspaceFolder}/input_steps.c",
                     "-o",
                     "${workspaceFolder}/main.exe"
                 ]

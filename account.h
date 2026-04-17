@@ -1,8 +1,9 @@
 #pragma once
 #include "data.h"
 #include "errcodes.h"
+int account_check_permission(Account* account,int required_role);
 int check_account_status(Account* account,int role);
-//判断账户状态函数，1表示正常，0表示锁定，-1表示不存在
+Account* account_get_current_user(void);
 int register_account(void); //注册账户
 
 int login_account(void);
@@ -14,4 +15,3 @@ Account* find_account_by_id(const char *id); //按ID查找账户
 int update_account_info(Account *account); //修改账户信息
 int delete_account(Account *account); //删除账户
 int list_accounts(void); //列出所有账户
-void account_menu(void); //账户管理菜单

@@ -1,6 +1,7 @@
 #include "account.h"
 #include "data.h"
 #include "common.h"
+#include "input_steps.h"
 #include "errcodes.h"
 #include "hash_utils.h"
 #include "globals.h"
@@ -10,6 +11,38 @@
 #include <stdlib.h>
 #include <stddef.h>
 static int account_next_id = 0;
+static int account_initialized = 0;
+static Account default_admin_user = {
+    .borrow_limit = 10,
+    .borrow_count = 0,
+    .use_name = "admin",
+    .password = "admin",
+    .id = "0",
+    .fine = 0.0,
+    .role = 1,
+    .borrow_num = 0,
+    .prev = NULL,
+    .next = NULL,
+    .next_hash = NULL,
+    .prev_hash = NULL,
+    .borrow_list = NULL
+};
+
+static void ensure_account_initialized(void)
+{
+    if (account_initialized) {
+        return;
+    }
+    (void)common_dlist_push_front((void **)&account_head, &default_admin_user, offsetof(Account, prev), offsetof(Account, next));
+    (void)common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, default_admin_user.use_name, &default_admin_user,
+        offsetof(Account, prev_hash), offsetof(Account, next_hash));
+    account_count = 1;
+    account_next_id = 0;
+    if (current_user == NULL) {
+        current_user = &default_admin_user;
+    }
+    account_initialized = 1;
+}
 static const char *account_prompt_step(int step, void *userdata)
 {
     (void)userdata;
@@ -38,48 +71,51 @@ static int account_apply_step(int step, const char *buffer, void *userdata)
     }
     return 1;
 }
-static int account_id_match(const void *node, const void *key)//比较id是否相同
-{
-    const Account *a = (const Account *)node;
-    const char *id = (const char *)key;
-    return strcmp(a->id, id) == 0;
-}
-
 static int account_username_match(const void *node, const void *key)//比较用户名是否相同
 {
     const Account *a = (const Account *)node;
     const char *username = (const char *)key;
     return strcmp(a->use_name, username) == 0;
 }
-int check_account_status(Account *account, int role)
+static int account_id_match(const void *node, const void *key)//比较id是否相同
 {
-    char pause_buf[8];
+    const Account *a = (const Account *)node;
+    const char *id = (const char *)key;
+    return strcmp(a->id, id) == 0;
+}
+Account* account_get_current_user(void)
+{
+    ensure_account_initialized();
+    return current_user;
+}
 
+int account_check_permission(Account *account, int required_role)
+{
+    ensure_account_initialized();
     if (account == NULL) {
-        printf("请先登录账户\n");
-        input_string_ex("按任意键后回车继续...\n", pause_buf, sizeof(pause_buf), 1, NULL);
         return ERR_NOT_FOUND;
     }
-
-    switch (role) {
+    switch (required_role) {
     case 0:
         return ERR_OK;
     case 1:
         if (account->role != 1) {
-            printf("您没有权限访问此功能,请使用管理员账户登录\n");
-            input_string_ex("按任意键后回车继续...\n", pause_buf, sizeof(pause_buf), 1, NULL);
             return ERR_PERMISSION;
         }
         return ERR_OK;
     default:
-        printf("参数错误：未知角色类型\n");
-        input_string_ex("按任意键后回车继续...\n", pause_buf, sizeof(pause_buf), 1, NULL);
         return ERR_PARAM;
     }
 }
 
+int check_account_status(Account *account, int role)
+{
+    return account_check_permission(account, role);
+}
+
 Account *find_account_by_username(const char *username)
 {
+    ensure_account_initialized();
     if (username == NULL)
         return NULL;
     return (Account *)common_hash_find_node(
@@ -92,6 +128,7 @@ Account *find_account_by_username(const char *username)
 
 Account *find_account_by_id(const char *id)
 {
+    ensure_account_initialized();
     if (id == NULL)
         return NULL;
     return (Account *)common_hash_find_node(
@@ -117,6 +154,7 @@ int input_account_data(Account *account)
 
 int register_account(void)
 {
+    ensure_account_initialized();
     Account *acc = (Account *)malloc(sizeof(Account));
     if (acc == NULL)
         return ERR_MEMORY;
@@ -154,6 +192,7 @@ int register_account(void)
 
 int login_account(void)
 {
+    ensure_account_initialized();
     Account *new_account;
     Account *found;
 
@@ -187,11 +226,13 @@ int login_account(void)
 
 void logout_account(void)
 {
+    ensure_account_initialized();
     current_user = NULL;
 }
 
 int update_account_password(void)
 {
+    ensure_account_initialized();
     char old_pwd[50];
     char new_pwd[50];
     char confirm_pwd[50];
@@ -245,6 +286,7 @@ int update_account_password(void)
 
 int update_account_info(Account *account)
 {
+    ensure_account_initialized();
     if (account == NULL)
         return ERR_PARAM;
     printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f\n",
@@ -294,6 +336,7 @@ int update_account_info(Account *account)
 
 int delete_account(Account *account)
 {
+    ensure_account_initialized();
     if (account == NULL)
         return ERR_PARAM;
 
@@ -336,6 +379,7 @@ int delete_account(Account *account)
 
 int list_accounts(void)
 {
+    ensure_account_initialized();
     if (account_head == NULL)
         return ERR_NOT_FOUND;
     Account *current = account_head;
@@ -345,8 +389,8 @@ int list_accounts(void)
     while (current != NULL) {
         count++;
         printf("==========第%d个账户信息==========\n", count);
-        printf("用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f,id: %s\n",
-               current->use_name, current->password, current->role, current->borrow_num,
+        printf("用户名为：%s，密码为：******，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f,id: %s\n",
+               current->use_name, current->role, current->borrow_num,
                current->borrow_count, current->borrow_limit, current->fine, current->id);
         printf("========================================\n");
         current = current->next;
@@ -393,8 +437,11 @@ static Account *select_find_account_type(void)
 
 static int account_admin_menu(void)
 {
-    if (check_account_status(current_user, 1) != ERR_OK)
+    ensure_account_initialized();
+    if (check_account_status(current_user, 1) != ERR_OK) {
+        printf("您没有权限访问此功能,请使用管理员账户登录\n");
         return ERR_PERMISSION;
+    }
     while (1) {
         printf("===========管理者操作系统===========\n");
         printf("1. 查找账户\n");
@@ -441,6 +488,7 @@ static int account_admin_menu(void)
 
 void account_menu(void)
 {
+    ensure_account_initialized();
     while (1) {
         printf("===========账户管理系统===========\n");
         printf("1. 注册账户\n");
