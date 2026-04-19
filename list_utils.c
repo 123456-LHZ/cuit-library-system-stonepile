@@ -1,6 +1,7 @@
 #include "list_utils.h"
 #include <stddef.h>
 #include "hash_utils.h"
+/* 链表头插入节点 */
 int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t next_offset)
 {
     if (head == NULL || node == NULL || prev_offset == next_offset) {
@@ -19,6 +20,7 @@ int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t 
     *head = node;
     return 1;
 }
+/* 哈希表插入节点 */
 int common_hash_push_front(
     void **buckets,
     int bucket_count,
@@ -33,6 +35,7 @@ int common_hash_push_front(
     int index = hash_bucket_index(key, bucket_count);
     return common_dlist_push_front((void **)&buckets[index], node, prev_offset, next_offset);
 }
+/* 从链表中删除节点 */
 int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset)
 {
     if (phead == NULL || target == NULL) {
@@ -66,6 +69,7 @@ int common_slist_remove_node(void **phead, void *target, size_t prev_offset, siz
     *target_next = NULL;
     return 1;
 }
+/* 在哈希表中查找节点 */
 void* common_hash_find_node(
     void **buckets,
     int bucket_count,
@@ -89,6 +93,7 @@ void* common_hash_find_node(
     return NULL;
 }
 
+/* 从主链表和哈希表中同时删除节点 */
 int common_remove_node_with_hash(
     void **list_head,
     void **buckets,

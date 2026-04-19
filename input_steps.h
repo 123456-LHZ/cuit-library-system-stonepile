@@ -1,6 +1,6 @@
 #pragma once
 
-typedef const char *(*common_multi_string_prompt_fn)(int step, void *userdata);
+typedef const char *(*common_multi_string_prompt_fn)(int step);
 typedef int (*common_multi_string_apply_fn)(int step, const char *buffer, void *userdata);
 
 int common_input_multi_string_steps(

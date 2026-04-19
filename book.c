@@ -14,6 +14,7 @@ typedef struct book_score{
     Book book;
     int score;
 }BookScore;
+/* 统计子串出现次数 */
 static int count_occurrences(const char *str, const char *keyword)
 {
     int count = 0;
@@ -24,11 +25,13 @@ static int count_occurrences(const char *str, const char *keyword)
     }
     return count;
 }
+/* 搜索结果按分数从高到低排序 */
 static int compare_score_desc(const void* a,const void* b){
     const BookScore *score_a = (const BookScore *)a;
     const BookScore *score_b = (const BookScore *)b;
     return score_b->score - score_a->score;
 }
+/* 图书分类的中文名称 */
 static const char *book_category_name(BookCategory c)
 {
     switch (c) {
@@ -51,6 +54,7 @@ static const char *book_category_name(BookCategory c)
         return "未分类";
     }
 }
+/* 计算图书与关键字的匹配程度 */
 static int calculate_book_score(Book *book, const char *keyword)
 {
     if (book == NULL || keyword == NULL || keyword[0] == '\0')
@@ -88,9 +92,9 @@ static int calculate_book_score(Book *book, const char *keyword)
     return total_score;
 }
 
-static const char *book_prompt_step(int step, void *userdata)
+/* 录入图书时每一步的提示文字 */
+static const char *book_prompt_step(int step)
 {
-    (void)userdata;
     switch (step) {
     case 0:
         return "请输入书号（直接回车结束输入）: ";
@@ -109,6 +113,7 @@ static const char *book_prompt_step(int step, void *userdata)
     }
 }
 
+/* 处理录入图书时每一步的输入 */
 static int book_apply_step(int step, const char *buffer, void *userdata)
 {
     Book *book = (Book *)userdata;
@@ -159,6 +164,7 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
     return 0;
 }
 
+/* 判断两本书信息是否相同（不含书号） */
 static int same_book_info(const Book *a, const Book *b)
 {
     return (a->category == b->category &&
@@ -167,6 +173,7 @@ static int same_book_info(const Book *a, const Book *b)
             strcmp(a->publisher, b->publisher) == 0);
 }
 
+/* 判断图书 ISBN 是否匹配 */
  int book_isbn_match(const void *node, const void *key)
 {
     const Book *book = (const Book *)node;
@@ -174,6 +181,7 @@ static int same_book_info(const Book *a, const Book *b)
     return strcmp(book->isbn, isbn) == 0;
 }
 
+/* 按 ISBN 查找图书 */
 Book *find_book_by_isbn(const char *isbn)
 {
     if (isbn == NULL)
@@ -186,6 +194,7 @@ Book *find_book_by_isbn(const char *isbn)
         book_isbn_match);
 }
 
+/* 交互式录入图书信息 */
 int input_book_data(Book *book)
 {
     if (book == NULL)
@@ -208,6 +217,7 @@ int input_book_data(Book *book)
     return 1;
 }
 
+/* 添加或合并图书 */
 int add_book(const Book *new_book){
     if(new_book==NULL) return ERR_PARAM;
     if(new_book->isbn[0]=='\0') return ERR_INVALID_BOOK;
@@ -257,6 +267,7 @@ int add_book(const Book *new_book){
     book_count++;
     return ERR_OK;
 }//增加新图书
+/* 修改图书信息 */
 int update_book(const char *isbn){
     if (isbn == NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
@@ -308,6 +319,7 @@ int update_book(const char *isbn){
     }
     return ERR_OK;
 }//修改图书
+/* 删除图书 */
 int delete_book(const char *isbn){
     if(isbn==NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
@@ -329,6 +341,7 @@ int delete_book(const char *isbn){
         book_count--;
     return ERR_OK;
 }//删除图书
+/* 列出全部图书 */
 int list_books(void)
 {
     Book *current = book_head;
@@ -356,6 +369,7 @@ int list_books(void)
     printf("当前图书总数：%d\n", book_count);
     return count;
 }
+/* 按关键字搜索图书 */
 int search_book_by_keyword(const char *keyword){
     if(keyword==NULL || keyword[0]=='\0' || strspn(keyword, " \t\r\n") == strlen(keyword)) {
         printf("关键字不能为空。\n");
@@ -400,6 +414,7 @@ int search_book_by_keyword(const char *keyword){
     free(book_scores);
     return ERR_OK;
 }
+/* 图书管理菜单 */
 int book_menu(void)
 {
     char isbn[30];

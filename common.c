@@ -6,7 +6,7 @@
 #include <limits.h>
 #include <ctype.h>
 #include <math.h>
-//防止仅 "+" / "-" 等被 strtol 当成 0 却“看似解析完”的边界情况 
+/* 判断字符串中是否含有数字 */
 static int line_has_digit(const char *s)
 {
     if (s == NULL)
@@ -18,6 +18,7 @@ static int line_has_digit(const char *s)
     return 0;
 }
 
+/* 从终端读取一行字符串 */
 int input_string_ex(const char *prompt, //输入时的提示语句
     char *buffer,  //承接数据的变量
     int size,    //承接数据的大小
@@ -57,11 +58,13 @@ int input_string_ex(const char *prompt, //输入时的提示语句
     return 1;
 }
 
+/* 读取一行非空字符串 */
 int input_string(const char *prompt, char *buffer, int size, const char *error_msg)
 {
     return input_string_ex(prompt, buffer, size, 0, error_msg);
 }
 
+/* 读取一个范围内的整数 */
 int input_int(const char *prompt, /* 输入时的提示语句 */
     int min, /* 允许的最小值 */
     int max, /* 允许的最大值 */
@@ -105,6 +108,7 @@ int input_int(const char *prompt, /* 输入时的提示语句 */
     }
 }
 
+/* 读取一个范围内的浮点数 */
 double input_float(const char *prompt, double min, double max, const char *error_msg)
 {
     char line[128];
@@ -144,6 +148,7 @@ double input_float(const char *prompt, double min, double max, const char *error
     }
 }
 
+/* 忽略大小写比较两个字符串是否相同 */
 int equals_ignore_case_ascii(const char *a, const char *b)
 {
     unsigned char ca, cb;
@@ -158,6 +163,7 @@ int equals_ignore_case_ascii(const char *a, const char *b)
     return (*a == '\0' && *b == '\0');
 }//判断两个字符串是否相等，忽略大小写
 
+/* 询问是或否 */
 int common_confirm_yes_no(const char *prompt)
 {
     char line[32];

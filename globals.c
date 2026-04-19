@@ -1,5 +1,10 @@
 #include "globals.h"
 
+/* 全局数据定义 */
+OverdueItem *g_overdue_array = NULL;    // 动态数组指针
+int g_overdue_count = 0;
+int g_overdue_capacity = 0;
+
 Book *book_buckets[HASH_BUCKET_COUNT] = {0};
 Account *account_buckets[HASH_BUCKET_COUNT] = {0};
 BorrowRecord *borrow_buckets[HASH_BUCKET_COUNT] = {0};

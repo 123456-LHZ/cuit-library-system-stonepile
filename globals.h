@@ -1,6 +1,14 @@
 #pragma once
 #include "data.h"
+typedef struct {
+    BorrowRecord *record;
+    double overdue_days;
+    double fine;
+} OverdueItem;
 #define HASH_BUCKET_COUNT 64
+extern OverdueItem *g_overdue_array;    // 动态数组指针
+extern int g_overdue_count;             // 当前逾期记录数量
+extern int g_overdue_capacity;          // 数组当前容量
 extern Book *book_buckets[HASH_BUCKET_COUNT];
 extern Account *account_buckets[HASH_BUCKET_COUNT];
 extern BorrowRecord *borrow_buckets[HASH_BUCKET_COUNT];

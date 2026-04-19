@@ -2,11 +2,13 @@
 #include "common.h"
 #include "account_menu.h"
 #include "book_menu.h"
-/* 使用通用输入函数读取菜单选项 */
+#include "read_menu.h"
+/* 读取主菜单选项 */
 static int read_menu_choice(void)
 {
     return input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入 0-6。");
 }
+/* 主菜单 */
 void main_menu(void)
 {
    while(1) {
@@ -23,7 +25,7 @@ void main_menu(void)
             book_menu();
             break;
         case 2:
-            printf("进入读者服务管理\n");
+            borrow_menu();
             break;
         case 3:
             printf("进入数据统计管理\n");
@@ -43,6 +45,7 @@ void main_menu(void)
         }
     }
 }
+/* 程序入口 */
 int main(void)
 {
     main_menu();

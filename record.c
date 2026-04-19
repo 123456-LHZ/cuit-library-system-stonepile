@@ -6,7 +6,34 @@
 #include <time.h>
 #include <string.h>
 #include <stddef.h>
+#include <stdlib.h>
+#include <math.h>
+static void quickSort(OverdueItem *a, int left, int right)
+{
+    if (left >= right)
+        return;
+    int i = left;
+    int j = right;
+    double pivot = a[left].fine;
+    while (i < j) {
+        while (i < j && a[j].fine <= pivot)
+            j--;
+        while (i < j && a[i].fine >= pivot)
+            i++;
+        if (i < j) {
+            OverdueItem t = a[i];
+            a[i] = a[j];
+            a[j] = t;
+        }
+    }
+    OverdueItem m = a[i];
+    a[i] = a[left];
+    a[left] = m;
+    quickSort(a, left, i - 1);
+    quickSort(a, i + 1, right);
+}
 
+/* 登记借阅记录到哈希表 */
 static int insert_borrow_record_to_hash(BorrowRecord* record){
     if(record==NULL || record->id[0]=='\0'){
         return ERR_PARAM;
@@ -21,6 +48,7 @@ static int insert_borrow_record_to_hash(BorrowRecord* record){
     ) ? ERR_OK : ERR_MEMORY;
 }
 
+/* 登记借阅记录到总表 */
 static int insert_borrow_record_to_list(BorrowRecord* record){
     if(record==NULL){
         return ERR_PARAM;
@@ -33,6 +61,7 @@ static int insert_borrow_record_to_list(BorrowRecord* record){
     ) ? ERR_OK : ERR_MEMORY;
 }
 
+/* 把借阅记录关联到图书 */
 static int insert_borrow_record_to_book(Book* book,BorrowRecord* record){
     if(book==NULL||record==NULL){
         return ERR_PARAM;
@@ -45,6 +74,7 @@ static int insert_borrow_record_to_book(Book* book,BorrowRecord* record){
     ) ? ERR_OK : ERR_MEMORY;
 }
 
+/* 把借阅记录关联到读者 */
 static int insert_borrow_record_to_account(Account* account,BorrowRecord* record){
     if(account==NULL||record==NULL){
         return ERR_PARAM;
@@ -57,6 +87,7 @@ static int insert_borrow_record_to_account(Account* account,BorrowRecord* record
     ) ? ERR_OK : ERR_MEMORY;
 }
 
+/* 从系统中移除借阅记录 */
 static int remove_borrow_record(BorrowRecord* record){
     if(record==NULL){
         return ERR_PARAM;
@@ -72,6 +103,7 @@ static int remove_borrow_record(BorrowRecord* record){
     offsetof(BorrowRecord,next_hash))?ERR_OK:ERR_MEMORY;
 }
 
+/* 解除图书与某条借阅记录的关联 */
 static int remove_borrow_record_from_book(Book* book,BorrowRecord* record){
     if(book==NULL||record==NULL){
         return ERR_PARAM;
@@ -84,6 +116,7 @@ static int remove_borrow_record_from_book(Book* book,BorrowRecord* record){
     ) ? ERR_OK : ERR_MEMORY;
 }
 
+/* 撤销借阅时的计数变更 */
 static void rollback_borrow_stats(BorrowRecord* record){
     if(record==NULL||record->book==NULL||record->account==NULL){
         return;
@@ -94,6 +127,7 @@ static void rollback_borrow_stats(BorrowRecord* record){
     record->book->borrowe_count--;
 }
 
+/* 查找读者对某本书的未归还记录 */
 BorrowRecord* find_borrow_record(Book* book,Account* account){
     BorrowRecord *p;
     if(book==NULL||account==NULL){
@@ -111,6 +145,7 @@ BorrowRecord* find_borrow_record(Book* book,Account* account){
     return NULL;
 }
 
+/* 把时间格式化成可读字符串 */
 const char* format_time_safe(time_t t,char *buf,size_t buf_size){
     struct tm tm_buf;
     size_t written;
@@ -121,17 +156,10 @@ const char* format_time_safe(time_t t,char *buf,size_t buf_size){
         snprintf(buf,buf_size,"-");
         return buf;
     }
-#if defined(_WIN32)
     if(localtime_s(&tm_buf,&t)!=0){
         snprintf(buf,buf_size,"-");
         return buf;
     }
-#else
-    if(localtime_r(&t,&tm_buf)==NULL){
-        snprintf(buf,buf_size,"-");
-        return buf;
-    }
-#endif
     written = strftime(buf,buf_size,"%Y-%m-%d %H:%M:%S",&tm_buf);
     if(written==0){
         snprintf(buf,buf_size,"-");
@@ -139,6 +167,7 @@ const char* format_time_safe(time_t t,char *buf,size_t buf_size){
     return buf;
 }
 
+/* 办理还书并更新罚款与计数 */
 int finalize_return_record(BorrowRecord* record,time_t return_time,double fine){
     if(record==NULL||record->book==NULL||record->account==NULL){
         return ERR_PARAM;
@@ -160,6 +189,7 @@ int finalize_return_record(BorrowRecord* record,time_t return_time,double fine){
     return ERR_OK;
 }
 
+/* 创建并保存一条借阅记录 */
 int create_borrow_record(BorrowRecord* record){
     int ret;
     if(record==NULL||record->book==NULL||record->account==NULL){
@@ -218,4 +248,78 @@ int create_borrow_record(BorrowRecord* record){
         return ret;
     }
     return ERR_OK;
+}
+void overdue_array_init(void)
+{
+    g_overdue_capacity = 16;
+    g_overdue_array = (OverdueItem *)malloc(g_overdue_capacity * sizeof(OverdueItem));
+    g_overdue_count = 0;
+}
+int overdue_array_add(BorrowRecord* record,double overdue_days,double fine){
+    if(record==NULL||overdue_days<0||fine<0){
+        return ERR_PARAM;
+    }
+    if(g_overdue_count>=g_overdue_capacity){
+        int new_cap = g_overdue_capacity ? g_overdue_capacity * 2 : 16;
+        g_overdue_capacity = new_cap;
+        g_overdue_array = (OverdueItem *)realloc(g_overdue_array,g_overdue_capacity * sizeof(OverdueItem));
+        if(g_overdue_array==NULL){
+            return ERR_MEMORY;
+        }
+    }
+    g_overdue_array[g_overdue_count].record = record;
+    g_overdue_array[g_overdue_count].overdue_days = overdue_days;
+    g_overdue_array[g_overdue_count].fine = fine;
+    g_overdue_count++;
+    return ERR_OK;
+}
+int overdue_array_remove(BorrowRecord* record){
+    if(record==NULL){
+        return ERR_PARAM;
+    }
+    for(int i=0;i<g_overdue_count;i++){
+        if(g_overdue_array[i].record==record){
+            g_overdue_array[i] = g_overdue_array[g_overdue_count-1];
+            g_overdue_count--;
+            return ERR_OK;
+        }
+    }
+    return ERR_NOT_FOUND;
+}
+int overdue_array_rebuild(void){
+    time_t now = time(NULL);
+
+    if (g_overdue_array == NULL) {
+        g_overdue_capacity = 16;
+        g_overdue_array = (OverdueItem *)malloc(g_overdue_capacity * sizeof(OverdueItem));
+        if (g_overdue_array == NULL)
+            return ERR_MEMORY;
+    }
+    g_overdue_count = 0;
+    if (borrow_record_head == NULL) {
+        return ERR_OK;
+    }
+    BorrowRecord *p = borrow_record_head;
+    while (p != NULL) {
+        if (p->is_returned == 0) {
+            double overdue_sec = difftime(now, p->borrow_time) - FREE_DAYS * 86400.0;
+            if (overdue_sec <= 0)
+                continue;
+            double fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
+            double overdue_days = ceil(overdue_sec / 86400.0);
+            int ret = overdue_array_add(p, overdue_days, fine);
+            if (ret != ERR_OK)
+                return ret;
+        }
+        p = p->next;
+    }
+    overdue_array_sort_by_fine_desc();
+    return ERR_OK;
+}
+
+void overdue_array_sort_by_fine_desc(void)
+{
+    if (g_overdue_array == NULL || g_overdue_count <= 1)
+        return;
+    quickSort(g_overdue_array, 0, g_overdue_count - 1);
 }

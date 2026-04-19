@@ -28,6 +28,7 @@ static Account default_admin_user = {
     .borrow_list = NULL
 };
 
+/* 初始化账户模块与默认管理员 */
 static void ensure_account_initialized(void)
 {
     if (account_initialized) {
@@ -43,9 +44,9 @@ static void ensure_account_initialized(void)
     }
     account_initialized = 1;
 }
-static const char *account_prompt_step(int step, void *userdata)
+/* 录入账户时每步的提示文字 */
+static const char *account_prompt_step(int step)
 {
-    (void)userdata;
     switch (step) {
     case 0:
         return "请输入用户名: ";
@@ -55,6 +56,7 @@ static const char *account_prompt_step(int step, void *userdata)
         return NULL;
     }
 }
+/* 处理录入账户时每步的输入 */
 static int account_apply_step(int step, const char *buffer, void *userdata)
 {
     Account *account = (Account *)userdata;
@@ -71,24 +73,28 @@ static int account_apply_step(int step, const char *buffer, void *userdata)
     }
     return 1;
 }
+/* 判断用户名是否匹配 */
 static int account_username_match(const void *node, const void *key)//比较用户名是否相同
 {
     const Account *a = (const Account *)node;
     const char *username = (const char *)key;
     return strcmp(a->use_name, username) == 0;
 }
+/* 判断账户编号是否匹配 */
 static int account_id_match(const void *node, const void *key)//比较id是否相同
 {
     const Account *a = (const Account *)node;
     const char *id = (const char *)key;
     return strcmp(a->id, id) == 0;
 }
+/* 获取当前登录用户 */
 Account* account_get_current_user(void)
 {
     ensure_account_initialized();
     return current_user;
 }
 
+/* 检查当前用户权限 */
 int account_check_permission(Account *account, int required_role)
 {
     ensure_account_initialized();
@@ -108,11 +114,13 @@ int account_check_permission(Account *account, int required_role)
     }
 }
 
+/* 检查账户状态 */
 int check_account_status(Account *account, int role)
 {
     return account_check_permission(account, role);
 }
 
+/* 按用户名查找账户 */
 Account *find_account_by_username(const char *username)
 {
     ensure_account_initialized();
@@ -126,6 +134,7 @@ Account *find_account_by_username(const char *username)
         account_username_match);
 }
 
+/* 按编号查找账户 */
 Account *find_account_by_id(const char *id)
 {
     ensure_account_initialized();
@@ -139,6 +148,7 @@ Account *find_account_by_id(const char *id)
         account_id_match);
 }
 
+/* 交互式录入登录用用户名和密码 */
 int input_account_data(Account *account)
 {
     if (account == NULL)
@@ -152,6 +162,7 @@ int input_account_data(Account *account)
         account);
 }
 
+/* 注册新账户 */
 int register_account(void)
 {
     ensure_account_initialized();
@@ -190,6 +201,7 @@ int register_account(void)
     return ERR_OK;
 }
 
+/* 用户登录 */
 int login_account(void)
 {
     ensure_account_initialized();
@@ -224,12 +236,14 @@ int login_account(void)
     }
 }
 
+/* 退出登录 */
 void logout_account(void)
 {
     ensure_account_initialized();
     current_user = NULL;
 }
 
+/* 修改当前用户密码 */
 int update_account_password(void)
 {
     ensure_account_initialized();
@@ -284,6 +298,7 @@ int update_account_password(void)
 }
 
 
+/* 修改账户资料 */
 int update_account_info(Account *account)
 {
     ensure_account_initialized();
@@ -334,6 +349,7 @@ int update_account_info(Account *account)
     return ERR_OK;
 }
 
+/* 删除账户 */
 int delete_account(Account *account)
 {
     ensure_account_initialized();
@@ -377,6 +393,7 @@ int delete_account(Account *account)
     }
 }
 
+/* 列出所有账户 */
 int list_accounts(void)
 {
     ensure_account_initialized();
@@ -399,6 +416,7 @@ int list_accounts(void)
 }
 
 
+/* 选择按用户名或编号查找账户 */
 static Account *select_find_account_type(void)
 {
     while (1) {
@@ -435,6 +453,7 @@ static Account *select_find_account_type(void)
     }
 }
 
+/* 管理员账户子菜单 */
 static int account_admin_menu(void)
 {
     ensure_account_initialized();
@@ -486,6 +505,7 @@ static int account_admin_menu(void)
     }
 }
 
+/* 账户管理主菜单 */
 void account_menu(void)
 {
     ensure_account_initialized();

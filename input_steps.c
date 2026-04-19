@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/* 分多步从终端读入信息 */
 int common_input_multi_string_steps(
     const char *hint_once,
     int step_count,
@@ -19,7 +20,7 @@ int common_input_multi_string_steps(
     if (hint_once != NULL)
         printf("%s", hint_once);
     while (step < step_count) {
-        const char *prompt = prompt_fn(step, userdata);
+        const char *prompt = prompt_fn(step);
         if (prompt == NULL)
             return 0;
         if (input_string_ex(prompt, buffer, sizeof(buffer), step == 0, err) <= 0)
