@@ -15,3 +15,4 @@ Account* find_account_by_id(const char *id); //按ID查找账户
 int update_account_info(Account *account); //修改账户信息
 int delete_account(Account *account); //删除账户
 int list_accounts(void); //列出所有账户
+void account_set_next_id(int next_id); // 数据加载后同步账号自增ID

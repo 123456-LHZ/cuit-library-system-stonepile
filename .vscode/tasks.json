@@ -39,6 +39,7 @@
                     "${workspaceFolder}/read.c",
                     "${workspaceFolder}/record.c",
                     "${workspaceFolder}/input_steps.c",
+                    "${workspaceFolder}/file_io.c",
                     "-o",
                     "${workspaceFolder}/main.exe"
                 ]

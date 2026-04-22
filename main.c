@@ -1,9 +1,9 @@
 #include <stdio.h>
 #include "common.h"
+#include "file_io.h"
 #include "account_menu.h"
 #include "book_menu.h"
 #include "read_menu.h"
-/* 读取主菜单选项 */
 static int read_menu_choice(void)
 {
     return input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入 0-6。");
@@ -48,6 +48,8 @@ void main_menu(void)
 /* 程序入口 */
 int main(void)
 {
+    load_all_data();
     main_menu();
+    save_all_data();
     return 0;
 }

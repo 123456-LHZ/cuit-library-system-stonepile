@@ -45,9 +45,9 @@ typedef struct BorrowRecord {
 	char id[30];                 //借阅记录的唯一编号
     Account* account;            // 借阅者账户
     Book* book;                  // 借阅的图书         
-    time_t borrow_time;          // 借书时间
-    time_t return_time;          // 还书时间   
     int is_returned;              // 处于在被借状态或完成状态 
+	time_t borrow_time;          // 借书时间
+    time_t return_time;          // 还书时间   
     double fine;                  // 该笔记录产生的罚款（还书时计算）（默认0）
     struct BorrowRecord *prev;       // 全局双向链表前驱指针 borrow_record_head
     struct BorrowRecord *next;       // 全局双向链表后继指针 borrow_record_head

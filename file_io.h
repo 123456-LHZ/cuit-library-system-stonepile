@@ -1,0 +1,4 @@
+#pragma once
+
+void load_all_data(void);
+void save_all_data(void);

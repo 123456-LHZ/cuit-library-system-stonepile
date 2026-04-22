@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stddef.h>
+#include <limits.h>
 static int account_next_id = 0;
 static int account_initialized = 0;
 static Account default_admin_user = {
@@ -34,6 +35,28 @@ static void ensure_account_initialized(void)
     if (account_initialized) {
         return;
     }
+    if (account_count > 0) {
+        int max_id = 0;
+        Account *first_admin = NULL;
+        Account *cur = account_head;
+        while (cur != NULL) {
+            char *end = NULL;
+            long id_value = strtol(cur->id, &end, 10);
+            if (end != cur->id && id_value >= 0 && id_value <= INT_MAX && (int)id_value > max_id) {
+                max_id = (int)id_value;
+            }
+            if (first_admin == NULL && cur->role == 1) {
+                first_admin = cur;
+            }
+            cur = cur->next;
+        }
+        account_next_id = max_id;
+        if (current_user == NULL) {
+            current_user = first_admin;
+        }
+        account_initialized = 1;
+        return;
+    }
     (void)common_dlist_push_front((void **)&account_head, &default_admin_user, offsetof(Account, prev), offsetof(Account, next));
     (void)common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, default_admin_user.use_name, &default_admin_user,
         offsetof(Account, prev_hash), offsetof(Account, next_hash));
@@ -43,6 +66,17 @@ static void ensure_account_initialized(void)
         current_user = &default_admin_user;
     }
     account_initialized = 1;
+}
+
+void account_set_next_id(int next_id)
+{
+    if (next_id < 0) {
+        next_id = 0;
+    }
+    account_next_id = next_id;
+    if (account_count > 0) {
+        account_initialized = 1;
+    }
 }
 /* 录入账户时每步的提示文字 */
 static const char *account_prompt_step(int step)
