@@ -261,11 +261,12 @@ int overdue_array_add(BorrowRecord* record,double overdue_days,double fine){
     }
     if(g_overdue_count>=g_overdue_capacity){
         int new_cap = g_overdue_capacity ? g_overdue_capacity * 2 : 16;
-        g_overdue_capacity = new_cap;
-        g_overdue_array = (OverdueItem *)realloc(g_overdue_array,g_overdue_capacity * sizeof(OverdueItem));
-        if(g_overdue_array==NULL){
+        OverdueItem *new_array = (OverdueItem *)realloc(g_overdue_array, (size_t)new_cap * sizeof(OverdueItem));
+        if(new_array==NULL){
             return ERR_MEMORY;
         }
+        g_overdue_array = new_array;
+        g_overdue_capacity = new_cap;
     }
     g_overdue_array[g_overdue_count].record = record;
     g_overdue_array[g_overdue_count].overdue_days = overdue_days;
@@ -303,13 +304,13 @@ int overdue_array_rebuild(void){
     while (p != NULL) {
         if (p->is_returned == 0) {
             double overdue_sec = difftime(now, p->borrow_time) - FREE_DAYS * 86400.0;
-            if (overdue_sec <= 0)
-                continue;
-            double fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-            double overdue_days = ceil(overdue_sec / 86400.0);
-            int ret = overdue_array_add(p, overdue_days, fine);
-            if (ret != ERR_OK)
-                return ret;
+            if (overdue_sec > 0) {
+                double fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
+                double overdue_days = ceil(overdue_sec / 86400.0);
+                int ret = overdue_array_add(p, overdue_days, fine);
+                if (ret != ERR_OK)
+                    return ret;
+            }
         }
         p = p->next;
     }
