@@ -188,3 +188,13 @@ int common_confirm_yes_no(const char *prompt)
     }
     return 0;
 }
+/* 输出提示并等待用户回车，用于菜单返回前暂停。 */
+void common_wait_for_continue(const char *prompt)
+{
+    char line[16];
+    const char *msg = (prompt != NULL && prompt[0] != '\0')
+        ? prompt
+        : "即将返回菜单，输入任意键继续...";
+    (void)input_string_ex(msg, line, sizeof(line), 1, NULL);
+}
+

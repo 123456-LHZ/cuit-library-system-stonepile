@@ -74,9 +74,6 @@ void account_set_next_id(int next_id)
         next_id = 0;
     }
     account_next_id = next_id;
-    if (account_count > 0) {
-        account_initialized = 1;
-    }
 }
 /* 录入账户时每步的提示文字 */
 static const char *account_prompt_step(int step)
@@ -114,17 +111,23 @@ static int account_username_match(const void *node, const void *key)//比较用�
     const char *username = (const char *)key;
     return strcmp(a->use_name, username) == 0;
 }
-/* 判断账户编号是否匹配 */
-static int account_id_match(const void *node, const void *key)//比较id是否相同
-{
-    const Account *a = (const Account *)node;
-    const char *id = (const char *)key;
-    return strcmp(a->id, id) == 0;
-}
 /* 获取当前登录用户 */
 Account* account_get_current_user(void)
 {
     ensure_account_initialized();
+    if (current_user == NULL && account_head != NULL) {
+        Account *first_admin = NULL;
+        Account *first_account = account_head;
+        Account *current = account_head;
+        while (current != NULL) {
+            if (current->role == 1) {
+                first_admin = current;
+                break;
+            }
+            current = current->next;
+        }
+        current_user = (first_admin != NULL) ? first_admin : first_account;
+    }
     return current_user;
 }
 
@@ -174,12 +177,14 @@ Account *find_account_by_id(const char *id)
     ensure_account_initialized();
     if (id == NULL)
         return NULL;
-    return (Account *)common_hash_find_node(
-        (void **)account_buckets,
-        HASH_BUCKET_COUNT,
-        id,
-        offsetof(Account, next_hash),
-        account_id_match);
+    Account *current = account_head;
+    while (current != NULL) {
+        if (strcmp(current->id, id) == 0) {
+            return current;
+        }
+        current = current->next;
+    }
+    return NULL;
 }
 
 /* 交互式录入登录用用户名和密码 */
@@ -493,6 +498,7 @@ static int account_admin_menu(void)
     ensure_account_initialized();
     if (check_account_status(current_user, 1) != ERR_OK) {
         printf("您没有权限访问此功能,请使用管理员账户登录\n");
+        common_wait_for_continue(NULL);
         return ERR_PERMISSION;
     }
     while (1) {
@@ -511,6 +517,7 @@ static int account_admin_menu(void)
             printf("找到账户，用户名为：%s\n密码为：%s\n角色为：%d\n借书总次数为：%d\n当前在借数量为：%d\n借阅上限为：%d\n罚款金额为：%f\nid: %s\n",
                    account->use_name, account->password, account->role, account->borrow_num,
                    account->borrow_count, account->borrow_limit, account->fine, account->id);
+            common_wait_for_continue(NULL);
             break;
         }
         case 2: {
@@ -518,6 +525,7 @@ static int account_admin_menu(void)
             if (account == NULL)
                 continue;
             update_account_info(account);
+            common_wait_for_continue(NULL);
             break;
         }
         case 3: {
@@ -525,10 +533,12 @@ static int account_admin_menu(void)
             if (account == NULL)
                 continue;
             delete_account(account);
+            common_wait_for_continue(NULL);
             break;
         }
         case 4:
             list_accounts();
+            common_wait_for_continue(NULL);
             break;
         case 0:
             return ERR_OK;
@@ -555,15 +565,19 @@ void account_menu(void)
         switch (choice) {
         case 1:
             register_account();
+            common_wait_for_continue(NULL);
             break;
         case 2:
             login_account();
+            common_wait_for_continue(NULL);
             break;
         case 3:
             logout_account();
+            common_wait_for_continue(NULL);
             break;
         case 4:
             update_account_password();
+            common_wait_for_continue(NULL);
             break;
         case 5:
             account_admin_menu();

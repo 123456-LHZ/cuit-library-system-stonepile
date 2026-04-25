@@ -10,3 +10,4 @@ int input_int(const char *prompt,int min,int max,const char *error_msg);
 double input_float(const char *prompt, double min, double max, const char *error_msg);
 int input_string(const char *prompt,char *buffer,int size,const char *error_msg);
 int input_string_ex(const char *prompt, char *buffer, int size, int allow_empty, const char *error_msg);
+void common_wait_for_continue(const char *prompt);

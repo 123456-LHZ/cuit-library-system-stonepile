@@ -128,6 +128,53 @@ static int parse_time_field(const char *text, time_t *out_value)
     *out_value = (time_t)value;
     return 1;
 }
+/* 兼容解析 records.txt 的空格分隔格式（手工编辑更友好）。 */
+static int parse_record_line_fallback(
+    const char *line,
+    char *id_buf,
+    size_t id_buf_size,
+    char *account_id_buf,
+    size_t account_id_buf_size,
+    char *book_isbn_buf,
+    size_t book_isbn_buf_size,
+    time_t *borrow_time_out,
+    time_t *return_time_out,
+    int *is_returned_out)
+{
+    long long borrow_time_raw = 0;
+    long long return_time_raw = 0;
+    int matched = 0;
+    int is_returned = 0;
+    double ignored_fine = 0.0;
+
+    if (line == NULL || id_buf == NULL || account_id_buf == NULL || book_isbn_buf == NULL ||
+        borrow_time_out == NULL || return_time_out == NULL || is_returned_out == NULL) {
+        return 0;
+    }
+
+    matched = sscanf(
+        line,
+        " %29s %29s %29s %I64d %I64d %d %lf",
+        id_buf,
+        account_id_buf,
+        book_isbn_buf,
+        &borrow_time_raw,
+        &return_time_raw,
+        &is_returned,
+        &ignored_fine
+    );
+    if (matched < 6) {
+        return 0;
+    }
+
+    id_buf[id_buf_size - 1] = '\0';
+    account_id_buf[account_id_buf_size - 1] = '\0';
+    book_isbn_buf[book_isbn_buf_size - 1] = '\0';
+    *borrow_time_out = (time_t)borrow_time_raw;
+    *return_time_out = (time_t)return_time_raw;
+    *is_returned_out = is_returned;
+    return 1;
+}
 /* 按借阅时长计算罚款：超出免罚天数后按天向上取整计费。 */
 static double calc_fine_from_times(time_t borrow_time, time_t end_time)
 {
@@ -353,42 +400,62 @@ static void load_record_data(void)
         const size_t is_returned_offset = return_time_offset + return_time_width;
         const size_t fine_offset        = is_returned_offset + is_returned_width;
         const size_t min_record_width   = fine_offset + fine_width;
-        if (!has_required_width(line, min_record_width)) {
-            continue;
-        }
+        int parsed_by_fixed_width = has_required_width(line, min_record_width);
+        int parsed_ok = 0;
         // 分配节点
         BorrowRecord *rec = (BorrowRecord *)malloc(sizeof(BorrowRecord));
         if (rec == NULL) continue;
         memset(rec, 0, sizeof(BorrowRecord));
         // 读取记录ID
         char id_buf[30] = {0};
-        copy_fixed_field(id_buf, sizeof(id_buf), line, id_width);
-        copy_fixed_field(rec->id, sizeof(rec->id), id_buf, sizeof(rec->id));
         // 读取账户ID
         char account_id_buf[30] = {0};
-        copy_fixed_field(account_id_buf, sizeof(account_id_buf), line + account_id_offset, account_id_width);
         // 读取图书ISBN
         char book_isbn_buf[30] = {0};
-        copy_fixed_field(book_isbn_buf, sizeof(book_isbn_buf), line + book_isbn_offset, book_isbn_width);
-        // 读取借书时间戳
-        char borrow_time_buf[13] = {0};
-        copy_fixed_field(borrow_time_buf, sizeof(borrow_time_buf), line + borrow_time_offset, borrow_time_width);
-        if (rec->id[0] == '\0' || account_id_buf[0] == '\0' || book_isbn_buf[0] == '\0' ||
-            !parse_time_field(borrow_time_buf, &rec->borrow_time)) {
-            free(rec);
-            continue;
+        if (parsed_by_fixed_width) {
+            // 固定宽度解析
+            copy_fixed_field(id_buf, sizeof(id_buf), line, id_width);
+            copy_fixed_field(account_id_buf, sizeof(account_id_buf), line + account_id_offset, account_id_width);
+            copy_fixed_field(book_isbn_buf, sizeof(book_isbn_buf), line + book_isbn_offset, book_isbn_width);
+            // 读取借书时间戳
+            char borrow_time_buf[13] = {0};
+            copy_fixed_field(borrow_time_buf, sizeof(borrow_time_buf), line + borrow_time_offset, borrow_time_width);
+            if (!parse_time_field(borrow_time_buf, &rec->borrow_time)) {
+                parsed_by_fixed_width = 0;
+            }
+            // 读取还书时间戳
+            char return_time_buf[13] = {0};
+            copy_fixed_field(return_time_buf, sizeof(return_time_buf), line + return_time_offset, return_time_width);
+            if (parsed_by_fixed_width && !parse_time_field(return_time_buf, &rec->return_time)) {
+                parsed_by_fixed_width = 0;
+            }
+            // 读取是否归还
+            char is_returned_buf[3] = {0};
+            copy_fixed_field(is_returned_buf, sizeof(is_returned_buf), line + is_returned_offset, is_returned_width);
+            if (parsed_by_fixed_width && !parse_int_field(is_returned_buf, &rec->is_returned)) {
+                parsed_by_fixed_width = 0;
+            }
+            if (parsed_by_fixed_width) {
+                parsed_ok = 1;
+            }
         }
-        // 读取还书时间戳
-        char return_time_buf[13] = {0};
-        copy_fixed_field(return_time_buf, sizeof(return_time_buf), line + return_time_offset, return_time_width);
-        if (!parse_time_field(return_time_buf, &rec->return_time)) {
-            free(rec);
-            continue;
+        if (!parsed_ok) {
+            // 空格分隔解析（兼容手工编辑）
+            if (!parse_record_line_fallback(
+                    line,
+                    id_buf, sizeof(id_buf),
+                    account_id_buf, sizeof(account_id_buf),
+                    book_isbn_buf, sizeof(book_isbn_buf),
+                    &rec->borrow_time,
+                    &rec->return_time,
+                    &rec->is_returned)) {
+                free(rec);
+                continue;
+            }
+            parsed_ok = 1;
         }
-        // 读取是否归还
-        char is_returned_buf[3] = {0};
-        copy_fixed_field(is_returned_buf, sizeof(is_returned_buf), line + is_returned_offset, is_returned_width);
-        if (!parse_int_field(is_returned_buf, &rec->is_returned)) {
+        copy_fixed_field(rec->id, sizeof(rec->id), id_buf, sizeof(rec->id));
+        if (rec->id[0] == '\0' || account_id_buf[0] == '\0' || book_isbn_buf[0] == '\0') {
             free(rec);
             continue;
         }

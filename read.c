@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "common.h"
-#include "read_menu.h"
+#include "read.h"
 /* 借阅图书 */
 int borrow_book(const char *isbn){
     int ret;
@@ -135,6 +135,9 @@ int list_my_borrow_records(){
         }
         record = record->next_account;
     }
+    if (count == 0) {
+        printf("暂无借阅记录\n");
+    }
     return ERR_OK;
 }
 
@@ -183,6 +186,9 @@ int list_borrow_records_by_reader(const char *username)
                 record->fine);
         }
         record = record->next_account;
+    }
+    if (count == 0) {
+        printf("暂无借阅记录\n");
     }
     return ERR_OK;
 }
@@ -274,6 +280,7 @@ int list_borrow_records_by_book(const char *isbn){
                 format_time_safe(record->return_time,return_time_text,sizeof(return_time_text)),
                 record->fine);
         }
+        record = record->next_book;
     }
     if(count==0){
         printf("暂无借阅记录\n");
@@ -306,40 +313,98 @@ int list_overdue_records(void)
 }
 int admin_borrow_stats(void)
 {
-    int total_inventory = 0;//图书总本数
-    int lent_from_books = 0;//当前外借册数
-    int lent_from_accounts = 0;//当前在借本数
-    int reader_accounts = 0;//普通读者人数
-    Book *p;
-    for (p = book_head; p != NULL; p = p->next) {
-        total_inventory += p->total;
-        lent_from_books += p->borrowed;
+    // ================= 基础数据统计 =================
+    int total_books = 0;           // 图书种数
+    int total_copies = 0;          // 总册数
+    int total_borrowed = 0;        // 当前外借册数
+    int total_readers = 0;         // 普通读者人数
+    int total_records = 0;         // 历史借阅记录总数
+    int current_borrowed = 0;      // 当前在借本数（从账户累加）
+    double total_fines = 0.0;      // 累计罚款
+
+    // 1. 统计图书信息
+    Book *b = book_head;
+    while (b != NULL) {
+        total_books++;
+        total_copies += b->total;
+        total_borrowed += b->borrowed;
+        b = b->next;
     }
-    for (Account *a = account_head; a != NULL; a = a->next) {
-        lent_from_accounts += a->borrow_num;
-        if (a->role == 0)
-            reader_accounts++;
+
+    // 2. 统计读者信息
+    Account *a = account_head;
+    while (a != NULL) {
+        current_borrowed += a->borrow_num;     // 读者当前在借数量之和
+        total_fines += a->fine;               // 读者账户中已记录的罚款
+        if (a->role == 0) total_readers++;     // 只统计普通读者
+        a = a->next;
     }
-        int ret = overdue_array_rebuild();
-        if (ret != ERR_OK)
-            return ret;
-    printf("\n========== 借阅统计报表 ==========\n");
-    printf("图书种数: %d 种\n", book_count);
-    printf("馆藏总册数: %d 册\n", total_inventory);
-    printf("当前外借册数: %d 册\n", lent_from_books);
-    printf("在馆册数: %d 册\n", total_inventory - lent_from_books);
-    printf("注册账户数: %d 个，普通读者 %d 人\n",
-           account_count, reader_accounts);
-    printf("历史借阅记录条数: %d 条\n", borrow_record_count);
-    printf("当前在借本数: %d 本\n", lent_from_accounts);
-    if (lent_from_books != lent_from_accounts)
-        printf("（提示：书目外借册数与账户在借本数不一致，请核对数据。）\n");
-    printf("当前逾期未还: %d 本\n", g_overdue_count);
-    if (reader_accounts > 0) {
-        printf("普通读者人均当前在借: %.2f 本\n",
-               (double)lent_from_accounts / reader_accounts);
+
+    // 3. 统计借阅记录及逾期情况
+    // 3. 增加逾期统计
+    int overdue_count = 0;         // 当前逾期记录数
+    double total_overdue_days = 0; // 累计逾期天数（用于求平均）
+    time_t now = time(NULL);
+    BorrowRecord *r = borrow_record_head;
+    while (r != NULL) {
+        total_records++;
+        if (r->is_returned == 0) {
+            double days = difftime(now, r->borrow_time) / 86400.0;
+            if (days > FREE_DAYS) {
+                overdue_count++;
+                total_overdue_days += (days - FREE_DAYS);
+            }
+        }
+        r = r->next;
     }
-    printf("===================================\n");
+
+    // ================= 输出统计报表 =================
+
+    printf("\n");
+    // 美化分隔线
+    printf("╔══════════════════ 借阅概览仪表盘 ═══════════════════╗\n");
+    printf("║                                                    ║\n");
+
+    // 表格第一行
+    printf("║  指标名称           │ 数值          │ 单位          ║\n");
+    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+
+    // 用统一的格式输出每一行，使界面非常整洁
+    printf("║  图书种数           │ %-12d │ %-12s ║\n", total_books, "种");
+    printf("║  馆藏总册数         │ %-12d │ %-12s ║\n", total_copies, "册");
+    printf("║  当前外借册数       │ %-12d │ %-12s ║\n", total_borrowed, "册");
+    printf("║  在馆可借册数       │ %-12d │ %-12s ║\n", total_copies - total_borrowed, "册");
+    // 增加借阅率
+    printf("║  图书借阅率         │ %-12.1f │ %-12s ║\n", (total_copies > 0) ? ((double)total_borrowed / total_copies * 100.0) : 0.0, "%");
+    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+
+    printf("║  注册账户总数       │ %-12d │ %-12s ║\n", account_count, "个");
+    printf("║  普通读者人数       │ %-12d │ %-12s ║\n", total_readers, "人");
+    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+
+    printf("║  历史借阅记录       │ %-12d │ %-12s ║\n", total_records, "条");
+    printf("║  当前在借本数       │ %-12d │ %-12s ║\n", current_borrowed, "本");
+    printf("║  当前逾期未还       │ %-12d │ %-12s ║\n", overdue_count, "本");
+    // 增加逾期率
+    printf("║  当前逾期率         │ %-12.1f │ %-12s ║\n", (current_borrowed > 0) ? ((double)overdue_count / current_borrowed * 100.0) : 0.0, "%");
+    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+
+    printf("║  累计罚款总额       │ %-12.2f │ %-12s ║\n", total_fines, "元");
+    if (total_readers > 0) {
+        printf("║  人均在借数量       │ %-12.2f │ %-12s ║\n", (double)current_borrowed / total_readers, "本");
+    }
+    // 增加平均逾期天数
+    if (overdue_count > 0) {
+        printf("║  平均逾期天数       │ %-12.1f │ %-12s ║\n", total_overdue_days / overdue_count, "天");
+    }
+    printf("║                                                    ║\n");
+
+    // 数据一致性检查
+    if (total_borrowed != current_borrowed) {
+        printf("║  *提示：图书外借数与读者在借数不一致，请核对数据     ║\n");
+    }
+    printf("╚════════════════════════════════════════════════════╝\n");
+
     return ERR_OK;
 }
 int admin_borrow_menu(void){
@@ -356,20 +421,25 @@ int admin_borrow_menu(void){
         switch(input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。")){
             case 1:
                 admin_borrow_stats();
+                common_wait_for_continue(NULL);
                 break;
             case 2:
                 list_overdue_records();
+                common_wait_for_continue(NULL);
                 break;
             case 3:
                 list_all_borrow_records();
+                common_wait_for_continue(NULL);
                 break;
             case 4:
                 input_string("请输入你要查看的图书的ISBN：", isbn, sizeof(isbn), "输入错误，请输入一个有效的ISBN。");
                 list_borrow_records_by_book(isbn);
+                common_wait_for_continue(NULL);
                 break;
             case 5:
                 input_string("请输入你要查看的用户的用户名：", username, sizeof(username), "输入错误，请输入一个有效的用户名。");
                 list_borrow_records_by_reader(username);
+                common_wait_for_continue(NULL);
                 break;
             case 0:
                 printf("退出管理员借阅管理系统\n");
@@ -383,29 +453,47 @@ int admin_borrow_menu(void){
 void borrow_menu(void){
     while(1){
         char isbn[30];
+        char keyword[100];
         printf("========== 借阅管理系统 ==========\n");
         printf("1. 借阅图书\n");
         printf("2. 归还图书\n");
         printf("3. 查看我的借阅记录\n");
-        printf("4. 进入管理员操作系统\n");  
+        printf("4. 按关键字搜索图书\n");
+        printf("5. 进入管理员操作系统\n");
         printf("0. 退出\n");
-        switch(input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入0-4。")){
+        switch(input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。")){
             case 1:
                 input_string("请输入你要借阅的图书的ISBN：", isbn, sizeof(isbn), "输入错误，请输入一个有效的ISBN。");
                 borrow_book(isbn);
+                common_wait_for_continue(NULL);
                 break;
             case 2:
                 input_string("请输入你要归还的图书的ISBN：", isbn, sizeof(isbn), "输入错误，请输入一个有效的ISBN。");
                 return_book(isbn);
+                common_wait_for_continue(NULL);
                 break;
             case 3:
                 list_my_borrow_records();
+                common_wait_for_continue(NULL);
                 break;
             case 4: {
+                printf("请输入搜索关键字（可多个词、空格分隔，匹配书名/作者/出版社/分类/ISBN，不区分大小写；直接回车取消）：\n");
+                if (input_string_ex("关键字: ", keyword, sizeof(keyword), 1, "读取输入失败，请重试。") <= 0
+                    || keyword[0] == '\0') {
+                    printf("已取消搜索。\n");
+                    common_wait_for_continue(NULL);
+                    break;
+                }
+                (void)search_book_by_keyword(keyword);
+                common_wait_for_continue(NULL);
+                break;
+            }
+            case 5: {
                 Account *user = account_get_current_user();
                 int ret = check_account_status(user, 1);
                 if (ret != ERR_OK) {
                     printf("需要管理员权限，请先以管理员登录。\n");
+                    common_wait_for_continue(NULL);
                     break;
                 }
                 admin_borrow_menu();

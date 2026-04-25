@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <ctype.h>
 #include "data.h"
 #include "book.h"
 #include "globals.h"
@@ -14,12 +15,75 @@ typedef struct book_score{
     Book book;
     int score;
 }BookScore;
-/* 统计子串出现次数 */
+/* 单字节转小写，供不区分大小写比较 */
+static inline unsigned ch_ic(char c)
+{
+    return (unsigned)tolower((unsigned char)c);
+}
+/* 不区分大小写的子串：极长模式避免栈上过大 lps 表 */
+#define STR_IC_LPS_CAP 256
+static const char *str_find_ic_long_naive(const char *haystack, const char *needle, size_t nlen)
+{
+    for (; *haystack != '\0'; haystack++) {
+        const char *h = haystack;
+        size_t k;
+        for (k = 0; k < nlen && h[k] != '\0' && ch_ic(h[k]) == ch_ic(needle[k]); k++) {
+        }
+        if (k == nlen)
+            return haystack;
+    }
+    return NULL;
+}
+/* 不区分大小写子串查找（keyword 非空；O(n+m) KMP，极短/极长模式有快路径） */
+static const char *str_find_ic(const char *haystack, const char *needle)
+{
+    if (needle == NULL || needle[0] == '\0')
+        return haystack;
+    size_t nlen = strlen(needle);
+    if (nlen == 1) {
+        unsigned t = ch_ic(needle[0]);
+        for (; *haystack != '\0'; haystack++) {
+            if (ch_ic(*haystack) == t)
+                return haystack;
+        }
+        return NULL;
+    }
+    if (nlen >= STR_IC_LPS_CAP)
+        return str_find_ic_long_naive(haystack, needle, nlen);
+
+    int lps[STR_IC_LPS_CAP];
+    lps[0] = 0;
+    size_t plen = 0;
+    for (size_t i = 1; i < nlen; i++) {
+        while (plen > 0 && ch_ic(needle[i]) != ch_ic(needle[plen]))
+            plen = (size_t)lps[plen - 1];
+        if (ch_ic(needle[i]) == ch_ic(needle[plen]))
+            plen++;
+        lps[i] = (int)plen;
+    }
+    size_t hi = 0, j = 0;
+    while (haystack[hi] != '\0') {
+        if (ch_ic(haystack[hi]) == ch_ic(needle[j])) {
+            hi++;
+            j++;
+            if (j == nlen)
+                return haystack + hi - nlen;
+        } else if (j != 0) {
+            j = (size_t)lps[j - 1];
+        } else {
+            hi++;
+        }
+    }
+    return NULL;
+}
+/* 统计子串出现次数（不区分大小写） */
 static int count_occurrences(const char *str, const char *keyword)
 {
     int count = 0;
     const char *pos = str;
-    while ((pos = strstr(pos, keyword)) != NULL) {
+    if (str == NULL || keyword == NULL || keyword[0] == '\0')
+        return 0;
+    while ((pos = str_find_ic(pos, keyword)) != NULL) {
         count++;
         pos += strlen(keyword);
     }
@@ -419,10 +483,10 @@ int book_menu(void)
 {
     char isbn[30];
     char keyword[100];
-    char x[100];
     Account *user = account_get_current_user();
     if(check_account_status(user,1)!=ERR_OK){
         printf("您没有权限访问此功能,请使用管理员账户登录\n");
+        common_wait_for_continue(NULL);
         return ERR_PERMISSION;
     }
     while (1) {
@@ -441,6 +505,7 @@ int book_menu(void)
             Book new_book;   // 局部变量，不是指针
             if (input_book_data(&new_book) == 0) {
                 printf("取消增加图书。\n");
+                common_wait_for_continue(NULL);
                 break;
             }
             int result = add_book(&new_book);
@@ -448,6 +513,7 @@ int book_menu(void)
                 printf("增加图书成功。\n");
             else
                 printf("增加图书失败（错误码 %d）。\n", result);
+            common_wait_for_continue(NULL);
             break;
         }
         case 2: {
@@ -455,6 +521,7 @@ int book_menu(void)
             if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
                 || isbn[0] == '\0') {
                 printf("取消修改图书。\n");
+                common_wait_for_continue(NULL);
                 break;
             }
             int result = update_book(isbn);
@@ -462,12 +529,14 @@ int book_menu(void)
                 printf("修改图书成功。\n");
             else
                 printf("修改图书失败（错误码 %d）。\n", result);
+            common_wait_for_continue(NULL);
             break;
         }
         case 3: {
             printf("请输入要删除的图书的ISBN（直接回车可取消操作）：\n");
             if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "ISBN不能为空。") <= 0 || isbn[0] == '\0') {
                 printf("取消删除图书。\n");
+                common_wait_for_continue(NULL);
                 break;
             }
             int result = delete_book(isbn);
@@ -475,6 +544,7 @@ int book_menu(void)
                 printf("删除图书成功。\n");
             else
                 printf("删除图书失败（错误码 %d）。\n", result);
+            common_wait_for_continue(NULL);
             break;
         }
         case 4: {
@@ -482,6 +552,7 @@ int book_menu(void)
             if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
                 || isbn[0] == '\0') {
                 printf("取消查找图书。\n");
+                common_wait_for_continue(NULL);
                 break;
             }
             Book *result = find_book_by_isbn(isbn);
@@ -497,15 +568,13 @@ int book_menu(void)
                 printf("借出: %d\n", result->borrowed);
                 printf("借出次数: %d\n", result->borrowe_count);
             }
-            printf("按任意键返回图书资源管理菜单。\n");
-            input_string_ex(NULL, x, sizeof(x), 1, NULL);
+            common_wait_for_continue(NULL);
             break;
         }
         case 5: {
             int count = list_books();
             printf("共%d本图书。\n",count);
-            printf("按任意键返回图书资源管理菜单。\n");
-            input_string_ex(NULL, x, sizeof(x), 1, NULL);
+            common_wait_for_continue(NULL);
             break;
         }
         case 6: {
@@ -513,11 +582,11 @@ int book_menu(void)
             if (input_string_ex("关键字: ", keyword, sizeof(keyword), 1, "读取输入失败，请重试。") <= 0
                 || keyword[0] == '\0') {
                 printf("取消关键字搜索。\n");
+                common_wait_for_continue(NULL);
                 break;
             }
             (void)search_book_by_keyword(keyword);
-            printf("按任意键返回图书资源管理菜单。\n");
-            input_string_ex(NULL, x, sizeof(x), 1, NULL);
+            common_wait_for_continue(NULL);
             break;
         }
         case 0:

@@ -40,6 +40,8 @@
                     "${workspaceFolder}/record.c",
                     "${workspaceFolder}/input_steps.c",
                     "${workspaceFolder}/file_io.c",
+                    "${workspaceFolder}/data_stats.c",
+                    "${workspaceFolder}/system_maintain.c",
                     "-o",
                     "${workspaceFolder}/main.exe"
                 ]

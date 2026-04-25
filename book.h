@@ -9,3 +9,4 @@ Book* find_book_by_isbn(const char *isbn);                        //按ISBN查�
 int delete_book(const char *isbn);                                //删除图书
 int list_books(void);
 int input_book_data(Book *book);
+int book_menu(void);                                              //图书管理菜单

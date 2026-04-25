@@ -1,5 +1,5 @@
 #pragma once
-void reader_menu(void);
+void borrow_menu(void); //借阅管理菜单
 //以下是所有的普通读者的可用功能
 int borrow_book(const char *isbn);//借阅书籍
 int return_book(const char *isbn);//归还书籍
