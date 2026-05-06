@@ -357,23 +357,44 @@ int update_book(const char *isbn){
             0, 4, "请输入0-4之间的整数。"
         );
         switch (result) {
-            case 1:
-                if (input_string("请输入新的书名: ", target->title, sizeof(target->title), "书名不能为空，请重新输入。") <= 0)
-                    return ERR_INVALID_BOOK;
+            case 1: {
+                char new_title[sizeof(target->title)];
+                if (input_string_ex("请输入新的书名（直接回车可取消）: ", new_title, sizeof(new_title), 1, "读取输入失败。") <= 0
+                    || new_title[0] == '\0') {
+                    printf("取消修改书名。\n");
+                    break;
+                }
+                snprintf(target->title, sizeof(target->title), "%s", new_title);
                 printf("书名已更新为：%s\n", target->title);
                 break;
-            case 2:
-                if (input_string("请输入新的作者: ", target->author, sizeof(target->author), "作者不能为空，请重新输入。") <= 0)
-                    return ERR_INVALID_BOOK;
+            }
+            case 2: {
+                char new_author[sizeof(target->author)];
+                if (input_string_ex("请输入新的作者（直接回车可取消）: ", new_author, sizeof(new_author), 1, "读取输入失败。") <= 0
+                    || new_author[0] == '\0') {
+                    printf("取消修改作者。\n");
+                    break;
+                }
+                snprintf(target->author, sizeof(target->author), "%s", new_author);
                 printf("作者已更新为：%s\n", target->author);
                 break;
-            case 3:
-                if (input_string("请输入新的出版社: ", target->publisher, sizeof(target->publisher), "出版社不能为空，请重新输入。") <= 0)
-                    return ERR_INVALID_BOOK;
+            }
+            case 3: {
+                char new_publisher[sizeof(target->publisher)];
+                if (input_string_ex("请输入新的出版社（直接回车可取消）: ", new_publisher, sizeof(new_publisher), 1, "读取输入失败。") <= 0
+                    || new_publisher[0] == '\0') {
+                    printf("取消修改出版社。\n");
+                    break;
+                }
+                snprintf(target->publisher, sizeof(target->publisher), "%s", new_publisher);
                 printf("出版社已更新为：%s\n", target->publisher);
                 break;
+            }
             case 4: {
-                int c = input_int(
+                char category_text[32];
+                char *endptr = NULL;
+                long c;
+                if (input_string_ex(
                     "\n请选择新的图书分类：\n"
                     "  1. 文学\n"
                     "  2. 科技\n"
@@ -383,10 +404,20 @@ int update_book(const char *isbn){
                     "  6. 经济\n"
                     "  7. 其他\n"
                     "请输入分类编号（1-7）: ",
-                    (int)BOOK_CAT_LITERATURE, (int)BOOK_CAT_OTHER,
-                    "请输入1-7之间的整数。");
-                if (c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER)
+                    category_text, sizeof(category_text), 1, "读取输入失败。") <= 0
+                    || category_text[0] == '\0') {
+                    printf("取消修改分类。\n");
+                    break;
+                }
+                c = strtol(category_text, &endptr, 10);
+                while (endptr != NULL && (*endptr == ' ' || *endptr == '\t')) {
+                    endptr++;
+                }
+                if (endptr == category_text || (endptr != NULL && *endptr != '\0')
+                    || c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER) {
+                    printf("请输入1-7之间的整数。\n");
                     return ERR_INVALID_BOOK;
+                }
                 target->category = (BookCategory)c;
                 printf("分类已更新为：%s\n", book_category_name(target->category));
                 break;
@@ -440,37 +471,75 @@ int delete_book(const char *isbn){
     printf("图书删除成功。\n");
     return ERR_OK;
 }//删除图书
+static void print_table_border(const int *widths, int count, const char *left, const char *middle, const char *right)
+{
+    printf("%s", left);
+    for (int i = 0; i < count; i++) {
+        for (int j = 0; j < widths[i] + 2; j++) {
+            printf("─");
+        }
+        printf("%s", (i == count - 1) ? right : middle);
+    }
+    printf("\n");
+}
+
+static void print_table_cell(const char *text, int width)
+{
+    printf(" ");
+    common_print_field(text, width);
+    printf(" │");
+}
+
+static void print_table_int_cell(int value, int width)
+{
+    char text[32];
+    snprintf(text, sizeof(text), "%d", value);
+    printf(" ");
+    common_print_field(text, width);
+    printf(" │");
+}
+
 /* 列出全部图书（严格对齐表格） */
 int list_books(void)
 {
     Book *current = book_head;
     int count = 0;
+    const int widths[] = {4, 13, 22, 12, 14, 4, 4, 4, 4};
 
     printf("================== 图书列表 ==================\n");
     if (current == NULL) {
         printf("（暂无图书）\n");
         return 0;
     }
-    printf("┌──────┬──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┬────────┬────────┬────────┐\n");
-    printf("│ 序号 │ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 分类   │ 库存   │ 借出   │ 次数   │\n");
-    printf("├──────┼──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┼────────┼────────┼────────┤\n");
+    print_table_border(widths, 9, "┌", "┬", "┐");
+    printf("│");
+    print_table_cell("序号", widths[0]);
+    print_table_cell("ISBN", widths[1]);
+    print_table_cell("书名", widths[2]);
+    print_table_cell("作者", widths[3]);
+    print_table_cell("出版社", widths[4]);
+    print_table_cell("分类", widths[5]);
+    print_table_cell("库存", widths[6]);
+    print_table_cell("借出", widths[7]);
+    print_table_cell("次数", widths[8]);
+    printf("\n");
+    print_table_border(widths, 9, "├", "┼", "┤");
     while (current != NULL) {
         count++;
-        printf("│ %4d │ ", count);
-        common_print_field(current->isbn, 16);
-        printf(" │ ");
-        common_print_field(current->title, 40);
-        printf(" │ ");
-        common_print_field(current->author, 20);
-        printf(" │ ");
-        common_print_field(current->publisher, 30);
-        printf(" │ ");
-        common_print_field(book_category_name(current->category), 6);
-        printf(" │ %6d │ %6d │ %6d │\n",
-               current->total, current->borrowed, current->borrowe_count);
+        printf("│");
+        print_table_int_cell(count, widths[0]);
+        print_table_cell(current->isbn, widths[1]);
+        print_table_cell(current->title, widths[2]);
+        print_table_cell(current->author, widths[3]);
+        print_table_cell(current->publisher, widths[4]);
+        print_table_cell(book_category_name(current->category), widths[5]);
+        print_table_int_cell(current->total, widths[6]);
+        print_table_int_cell(current->borrowed, widths[7]);
+        print_table_int_cell(current->borrowe_count, widths[8]);
+        printf("\n");
         current = current->next;
     }
-    printf("└──────┴──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┴────────┴────────┴────────┘\n");
+    print_table_border(widths, 9, "└", "┴", "┘");
     printf("共 %d 本图书\n", count);
     return count;
 }
@@ -507,23 +576,28 @@ int search_book_by_keyword(const char *keyword){
     }
     qsort(book_scores,index,sizeof(BookScore),compare_score_desc);
     printf("==============搜索结果==============\n");
-    printf("┌──────┬──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┐\n");
-    printf("│ 排名 │ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 分类   │\n");
-    printf("├──────┼──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┤\n");
+    const int widths[] = {4, 13, 22, 12, 14, 4};
+    print_table_border(widths, 6, "┌", "┬", "┐");
+    printf("│");
+    print_table_cell("排名", widths[0]);
+    print_table_cell("ISBN", widths[1]);
+    print_table_cell("书名", widths[2]);
+    print_table_cell("作者", widths[3]);
+    print_table_cell("出版社", widths[4]);
+    print_table_cell("分类", widths[5]);
+    printf("\n");
+    print_table_border(widths, 6, "├", "┼", "┤");
     for(int i=0;i<index;i++){
-        printf("│ %4d │ ", i+1);
-        common_print_field(book_scores[i].book.isbn, 16);
-        printf(" │ ");
-        common_print_field(book_scores[i].book.title, 40);
-        printf(" │ ");
-        common_print_field(book_scores[i].book.author, 20);
-        printf(" │ ");
-        common_print_field(book_scores[i].book.publisher, 30);
-        printf(" │ ");
-        common_print_field(book_category_name(book_scores[i].book.category), 6);
-        printf(" │\n");
+        printf("│");
+        print_table_int_cell(i + 1, widths[0]);
+        print_table_cell(book_scores[i].book.isbn, widths[1]);
+        print_table_cell(book_scores[i].book.title, widths[2]);
+        print_table_cell(book_scores[i].book.author, widths[3]);
+        print_table_cell(book_scores[i].book.publisher, widths[4]);
+        print_table_cell(book_category_name(book_scores[i].book.category), widths[5]);
+        printf("\n");
     }
-    printf("└──────┴──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┘\n");
+    print_table_border(widths, 6, "└", "┴", "┘");
     printf("共 %d 本图书\n", index);
     free(book_scores);
     return ERR_OK;

@@ -2,11 +2,11 @@
 #include "data.h"
 #include <stdlib.h>
 #include <stdio.h>
-#include <string.h>
 #include "globals.h"
 #include "common.h"
 #include "account.h"
 #include "read.h"
+
 typedef struct{
    const void *data;
    double key;
@@ -83,22 +83,17 @@ static void show_top_borrowed_books(int n){
         current_book=current_book->next;
     }
     quick_sort_desc(heap,0,heap_size-1);
-    printf("=======热门图书排行榜=======\n");
-    printf("%-6s %-50s %-10s\n", "排名", "书名", "借阅次数");
-    printf("---------------------------------------------------------------\n");
+    printf("======= 热门图书排行榜 =======\n");
+    printf("┌──────┬──────────────────────────────────────────┬──────────┐\n");
+    printf("│ 排名 │ 书名                                     │ 借阅次数 │\n");
+    printf("├──────┼──────────────────────────────────────────┼──────────┤\n");
     for(int i = heap_size - 1, rank = 1; i >= 0; i--, rank++){
         const char *title = ((Book*)heap[i].data)->title;
-        char title_display[51] = {0};
-        size_t title_len = strlen(title);
-        if (title_len > 50) {
-            memcpy(title_display, title, 47);
-            memcpy(title_display + 47, "...", 3);
-            title_display[50] = '\0';
-        } else {
-            snprintf(title_display, sizeof(title_display), "%s", title);
-        }
-        printf("%-6d %-50s %-10d\n", rank, title_display, (int)heap[i].key);
+        printf("│ %4d │ ", rank);
+        common_print_field(title, 40);
+        printf(" │ %8d │\n", (int)heap[i].key);
     }
+    printf("└──────┴──────────────────────────────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_category_stats(void) {
@@ -119,17 +114,21 @@ static void show_category_stats(void) {
         current_book = current_book->next;
     }
 
-    printf("分类    种数   总册   外借   在馆\n");
+    printf("┌────────┬────────┬────────┬────────┬────────┐\n");
+    printf("│ 分类   │ 种数   │ 总册   │ 外借   │ 在馆   │\n");
+    printf("├────────┼────────┼────────┼────────┼────────┤\n");
     for (int category_index = 0; category_index < 8; category_index++) {
         if (category_book_kinds[category_index]) {
-            printf("%-8s %4d %6d %6d %6d\n",
-                   category_names[category_index],
+            printf("│ ");
+            common_print_field(category_names[category_index], 6);
+            printf(" │ %6d │ %6d │ %6d │ %6d │\n",
                    category_book_kinds[category_index],
                    category_total_copies[category_index],
                    category_borrowed_copies[category_index],
                    category_total_copies[category_index] - category_borrowed_copies[category_index]);
         }
     }
+    printf("└────────┴────────┴────────┴────────┴────────┘\n");
 
     printf("\n各分类图书明细：\n");
     for (int category_index = 0; category_index < 8; category_index++) {
@@ -138,8 +137,9 @@ static void show_category_stats(void) {
         }
 
         printf("\n[%s]（%d种）\n", category_names[category_index], category_book_kinds[category_index]);
-        printf("%-16s %-50s %-24s %6s %6s %6s\n", "ISBN", "书名", "作者", "总册", "外借", "在馆");
-        printf("--------------------------------------------------------------------------------------------\n");
+        printf("┌──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┬────────┬────────┐\n");
+        printf("│ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 总册   │ 外借   │ 在馆   │\n");
+        printf("├──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┼────────┼────────┤\n");
 
         current_book = book_head;
         while (current_book) {
@@ -149,37 +149,22 @@ static void show_category_stats(void) {
             }
 
             if (current_category == category_index) {
-                const char *book_title = current_book->title;
-                const char *book_author = current_book->author;
-                char title_display[51] = {0};
-                char author_display[25] = {0};
-                size_t title_len = strlen(book_title);
-                size_t author_len = strlen(book_author);
-                if (title_len > 50) {
-                    memcpy(title_display, book_title, 47);
-                    memcpy(title_display + 47, "...", 3);
-                    title_display[50] = '\0';
-                } else {
-                    snprintf(title_display, sizeof(title_display), "%s", book_title);
-                }
-                if (author_len > 24) {
-                    memcpy(author_display, book_author, 21);
-                    memcpy(author_display + 21, "...", 3);
-                    author_display[24] = '\0';
-                } else {
-                    snprintf(author_display, sizeof(author_display), "%s", book_author);
-                }
-
-                printf("%-16.16s %-50s %-24s %6d %6d %6d\n",
-                       current_book->isbn,
-                       title_display,
-                       author_display,
+                printf("│ ");
+                common_print_field(current_book->isbn, 16);
+                printf(" │ ");
+                common_print_field(current_book->title, 40);
+                printf(" │ ");
+                common_print_field(current_book->author, 20);
+                printf(" │ ");
+                common_print_field(current_book->publisher, 30);
+                printf(" │ %6d │ %6d │ %6d │\n",
                        current_book->total,
                        current_book->borrowed,
                        current_book->total - current_book->borrowed);
             }
             current_book = current_book->next;
         }
+        printf("└──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┴────────┴────────┘\n");
     }
 }
 static void show_monthly_heat(void)
@@ -248,11 +233,16 @@ static void show_top_fine_readers(int n){
         current_account=current_account->next;
     }
     quick_sort_desc(heap,0,heap_size-1);
-    printf("=======逾期罚款排行榜=======\n");
-    printf("%-6s %-24s %-10s\n", "排名", "用户名", "罚款金额");
+    printf("======= 逾期罚款排行榜 =======\n");
+    printf("┌──────┬────────────────┬──────────┐\n");
+    printf("│ 排名 │ 用户名         │ 罚款金额 │\n");
+    printf("├──────┼────────────────┼──────────┤\n");
     for(int i=heap_size-1,rank=1;i>=0;i--,rank++){
-        printf("%-6d %-24s %-10.2f\n", rank, ((Account*)heap[i].data)->use_name, heap[i].key);
+        printf("│ %4d │ ", rank);
+        common_print_field(((Account*)heap[i].data)->use_name, 14);
+        printf(" │ %8.2f │\n", heap[i].key);
     }
+    printf("└──────┴────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_active_readers(int n)
@@ -294,12 +284,16 @@ static void show_active_readers(int n)
     }
     quick_sort_desc(heap, 0, heap_size - 1);
     printf("\n========== 读者活跃度 TOP%d ==========\n", heap_size);
-    printf("%-6s %-24s %-12s\n", "排名", "用户名", "累计借阅");
+    printf("┌──────┬────────────────┬──────────┐\n");
+    printf("│ 排名 │ 用户名         │ 累计借阅 │\n");
+    printf("├──────┼────────────────┼──────────┤\n");
     for (int i = 0; i < heap_size; i++) {
         Account *acc = (Account *)heap[i].data;
-        printf("%-6d %-24s %-12d\n", i + 1, acc->use_name, acc->borrow_count);
+        printf("│ %4d │ ", i + 1);
+        common_print_field(acc->use_name, 14);
+        printf(" │ %8d │\n", acc->borrow_count);
     }
-    printf("=======================================\n");
+    printf("└──────┴────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_unpopular_books(void){

@@ -269,6 +269,11 @@ static void backup_data_to_separate_files(void)
         return;
     }
 
+    if (common_confirm_yes_no("确认现在创建数据备份文件吗？(y/n): ") != 1) {
+        printf("已取消备份。\n");
+        return;
+    }
+
     save_all_data();
 
     snprintf(backup_dir, sizeof(backup_dir),

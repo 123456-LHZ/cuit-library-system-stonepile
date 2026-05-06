@@ -242,6 +242,7 @@ void common_print_field(const char *str, int width)
     int used = 0;
     int limit;
     const char *p;
+    int total_width;
 
     if (width <= 0) {
         return;
@@ -250,27 +251,28 @@ void common_print_field(const char *str, int width)
         str = "";
     }
 
-    if (common_display_width(str) <= width) {
-        printf("%s", str);
-        used = common_display_width(str);
-    } else {
-        limit = (width > 3) ? width - 3 : width;
-        p = str;
-        while (*p != '\0' && used < limit) {
-            unsigned char c = (unsigned char)*p;
-            int bytes = common_utf8_char_bytes(c);
-            int char_width = common_utf8_char_width(c);
-            if (used + char_width > limit) {
-                break;
-            }
+    total_width = common_display_width(str);
+    limit = (total_width > width && width > 3) ? width - 3 : width;
+    p = str;
+    while (*p != '\0' && used < limit) {
+        unsigned char c = (unsigned char)*p;
+        int bytes = common_utf8_char_bytes(c);
+        int char_width = common_utf8_char_width(c);
+        if (used + char_width > limit) {
+            break;
+        }
+        if (c < 0x20 || c == 0x7F) {
+            putchar(' ');
+        } else {
             printf("%.*s", bytes, p);
-            used += char_width;
-            p += bytes;
         }
-        if (width > 3) {
-            printf("...");
-            used += 3;
-        }
+        used += char_width;
+        p += bytes;
+    }
+
+    if (total_width > width && width > 3) {
+        printf("...");
+        used += 3;
     }
 
     while (used < width) {
