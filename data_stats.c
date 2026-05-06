@@ -320,15 +320,16 @@ static void show_unpopular_books(void){
 void data_stats_menu(void){
     Account *user = account_get_current_user();
     while(1){
-        printf("\n========== 数据统计管理 ==========\n");
-        printf("1. 热门图书排行榜\n");
-        printf("2. 图书分类统计\n");
-        printf("3. 每月借阅热度\n");
-        printf("4. 滞销图书列表\n");
-        printf("5. 借阅概览（管理员）\n");
-        printf("6. 读者活跃度排行（管理员）\n");
-        printf("7. 罚款排行榜（管理员）\n");
-        printf("0. 返回主菜单\n");
+        common_print_title("数据统计管理");
+        common_print_menu_item(1, "热门图书排行榜");
+        common_print_menu_item(2, "图书分类统计");
+        common_print_menu_item(3, "每月借阅热度");
+        common_print_menu_item(4, "滞销图书列表");
+        common_print_menu_item(5, "借阅概览（管理员）");
+        common_print_menu_item(6, "读者活跃度排行（管理员）");
+        common_print_menu_item(7, "罚款排行榜（管理员）");
+        common_print_menu_exit("返回主菜单");
+        common_print_menu_end();
         switch(input_int("请选择你要进行的操作（0-7）：", 0, 7, "输入错误，请输入 0-7。")){
             case 1:
                 show_top_borrowed_books(10);
@@ -348,7 +349,7 @@ void data_stats_menu(void){
             break;
             case 5:
             if (check_account_status(user, 1) != ERR_OK) {
-                printf("需要管理员权限，请先以管理员登录。\n");
+                common_print_error("需要管理员权限，请先以管理员登录。");
                 common_wait_for_continue(NULL);
                 break;
             }
@@ -357,7 +358,7 @@ void data_stats_menu(void){
             break;
             case 6:
             if (check_account_status(user, 1) != ERR_OK) {
-                printf("需要管理员权限，请先以管理员登录。\n");
+                common_print_error("需要管理员权限，请先以管理员登录。");
                 common_wait_for_continue(NULL);
                 break;
             }
@@ -366,7 +367,7 @@ void data_stats_menu(void){
             break;
             case 7:
             if (check_account_status(user, 1) != ERR_OK) {
-                printf("需要管理员权限，请先以管理员登录。\n");
+                common_print_error("需要管理员权限，请先以管理员登录。");
                 common_wait_for_continue(NULL);
                 break;
             }

@@ -555,43 +555,6 @@ static const char *role_to_string(int role)
     return role == 1 ? "管理员" : "读者";
 }
 
-static void print_account_table_border(const int *widths, int count, const char *left, const char *middle, const char *right)
-{
-    printf("%s", left);
-    for (int i = 0; i < count; i++) {
-        for (int j = 0; j < widths[i] + 2; j++) {
-            printf("─");
-        }
-        printf("%s", (i == count - 1) ? right : middle);
-    }
-    printf("\n");
-}
-
-static void print_account_table_cell(const char *text, int width)
-{
-    printf(" ");
-    common_print_field(text, width);
-    printf(" │");
-}
-
-static void print_account_table_int_cell(int value, int width)
-{
-    char text[32];
-    snprintf(text, sizeof(text), "%d", value);
-    printf(" ");
-    common_print_field(text, width);
-    printf(" │");
-}
-
-static void print_account_table_double_cell(double value, int width)
-{
-    char text[32];
-    snprintf(text, sizeof(text), "%.2f", value);
-    printf(" ");
-    common_print_field(text, width);
-    printf(" │");
-}
-
 /* 列出所有账户（严格对齐表格） */
 int list_accounts(void)
 {
@@ -604,35 +567,35 @@ int list_accounts(void)
     int count = 0;
     const int widths[] = {4, 10, 12, 8, 6, 6, 8, 8, 8};
     printf("================== 账户列表 ==================\n");
-    print_account_table_border(widths, 9, "┌", "┬", "┐");
+    common_table_border(widths, 9, "┌", "┬", "┐");
     printf("│");
-    print_account_table_cell("序号", widths[0]);
-    print_account_table_cell("用户名", widths[1]);
-    print_account_table_cell("密码", widths[2]);
-    print_account_table_cell("ID", widths[3]);
-    print_account_table_cell("角色", widths[4]);
-    print_account_table_cell("总借阅", widths[5]);
-    print_account_table_cell("当前在借", widths[6]);
-    print_account_table_cell("借阅上限", widths[7]);
-    print_account_table_cell("罚款金额", widths[8]);
+    common_table_cell("序号", widths[0]);
+    common_table_cell("用户名", widths[1]);
+    common_table_cell("密码", widths[2]);
+    common_table_cell("ID", widths[3]);
+    common_table_cell("角色", widths[4]);
+    common_table_cell("总借阅", widths[5]);
+    common_table_cell("当前在借", widths[6]);
+    common_table_cell("借阅上限", widths[7]);
+    common_table_cell("罚款金额", widths[8]);
     printf("\n");
-    print_account_table_border(widths, 9, "├", "┼", "┤");
+    common_table_border(widths, 9, "├", "┼", "┤");
     while (current != NULL) {
         count++;
         printf("│");
-        print_account_table_int_cell(count, widths[0]);
-        print_account_table_cell(current->use_name, widths[1]);
-        print_account_table_cell(current->password, widths[2]);
-        print_account_table_cell(current->id, widths[3]);
-        print_account_table_cell(role_to_string(current->role), widths[4]);
-        print_account_table_int_cell(current->borrow_count, widths[5]);
-        print_account_table_int_cell(current->borrow_num, widths[6]);
-        print_account_table_int_cell(current->borrow_limit, widths[7]);
-        print_account_table_double_cell(current->fine, widths[8]);
+        common_table_cell_int(count, widths[0]);
+        common_table_cell(current->use_name, widths[1]);
+        common_table_cell(current->password, widths[2]);
+        common_table_cell(current->id, widths[3]);
+        common_table_cell(role_to_string(current->role), widths[4]);
+        common_table_cell_int(current->borrow_count, widths[5]);
+        common_table_cell_int(current->borrow_num, widths[6]);
+        common_table_cell_int(current->borrow_limit, widths[7]);
+        common_table_cell_double(current->fine, widths[8]);
         printf("\n");
         current = current->next;
     }
-    print_account_table_border(widths, 9, "└", "┴", "┘");
+    common_table_border(widths, 9, "└", "┴", "┘");
     printf("共 %d 个账户\n", count);
     return ERR_OK;
 }
@@ -693,12 +656,13 @@ static int account_admin_menu(void)
         return ERR_PERMISSION;
     }
     while (1) {
-        printf("===========管理者操作系统===========\n");
-        printf("1. 查找账户\n");
-        printf("2. 修改账户信息\n");
-        printf("3. 删除账户\n");
-        printf("4. 列出所有账户\n");
-        printf("0. 退出系统\n");
+        common_print_title("账户管理员操作");
+        common_print_menu_item(1, "查找账户");
+        common_print_menu_item(2, "修改账户信息");
+        common_print_menu_item(3, "删除账户");
+        common_print_menu_item(4, "列出所有账户");
+        common_print_menu_exit("返回账户菜单");
+        common_print_menu_end();
         int choice = input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入0-4。");
         switch (choice) {
         case 1: {
@@ -774,18 +738,24 @@ static int account_admin_menu(void)
     }
 }
 
+int account_admin_operation_menu(void)
+{
+    return account_admin_menu();
+}
+
 /* 账户管理主菜单 */
 void account_menu(void)
 {
     ensure_account_initialized();
     while (1) {
-        printf("===========账户管理系统===========\n");
-        printf("1. 注册账户\n");
-        printf("2. 登录账户\n");
-        printf("3. 退出登录\n");
-        printf("4. 修改密码\n");
-        printf("5. 进入管理员操作系统\n");
-        printf("0. 退出系统\n");
+        common_print_title("登录 / 账户");
+        common_print_menu_item(1, "注册账户");
+        common_print_menu_item(2, "登录账户");
+        common_print_menu_item(3, "退出登录");
+        common_print_menu_item(4, "修改密码");
+        common_print_menu_item(5, "进入账户管理员操作");
+        common_print_menu_exit("返回主菜单");
+        common_print_menu_end();
         int choice = input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。");
         switch (choice) {
         case 1:

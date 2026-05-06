@@ -58,3 +58,25 @@ typedef struct BorrowRecord {
 	struct BorrowRecord *next_book;  // 按图书ISBN查找的哈希桶链
 	struct BorrowRecord *prev_book;  // 按图书ISBN查找的哈希桶链前驱指针，仅用于按图书ISBN快速查找
 } BorrowRecord;
+
+typedef enum {
+    PAYMENT_PENDING = 0,    // 待支付
+    PAYMENT_PAID,           // 已支付
+    PAYMENT_CANCELLED,      // 已取消
+    PAYMENT_EXPIRED         // 已过期
+} PaymentStatus;
+
+typedef struct PaymentOrder {
+    char order_id[30];      // 支付订单号
+    char account_id[30];    // 下单账户编号快照
+    char username[30];      // 下单用户名快照
+    char record_id[30];     // 单条记录编号；ALL 表示缴清全部欠款
+    double amount;          // 订单金额
+    char method[20];        // 模拟支付方式
+    int status;             // PaymentStatus
+    time_t create_time;     // 创建时间
+    time_t expire_time;     // 过期时间
+    time_t paid_time;       // 支付完成时间
+    struct PaymentOrder *prev;
+    struct PaymentOrder *next;
+} PaymentOrder;

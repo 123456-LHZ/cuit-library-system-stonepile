@@ -28,6 +28,96 @@ static int line_has_digit(const char *s)
     return 0;
 }
 
+const char *common_color_reset(void)
+{
+    return "\033[0m";
+}
+
+const char *common_color_title(void)
+{
+    return "\033[1;36m";
+}
+
+const char *common_color_success(void)
+{
+    return "\033[1;32m";
+}
+
+const char *common_color_warning(void)
+{
+    return "\033[1;33m";
+}
+
+const char *common_color_error(void)
+{
+    return "\033[1;31m";
+}
+
+void common_print_title(const char *title)
+{
+    const int width = 46;
+    if (title == NULL) {
+        title = "";
+    }
+    printf("\n%s╔════════════════════════════════════════════════╗%s\n", common_color_title(), common_color_reset());
+    printf("%s║%s  ", common_color_title(), common_color_reset());
+    common_print_field(title, width);
+    printf("  %s║%s\n", common_color_title(), common_color_reset());
+    printf("%s╠════════════════════════════════════════════════╣%s\n", common_color_title(), common_color_reset());
+}
+
+void common_print_menu_item(int number, const char *text)
+{
+    const int width = 42;
+    char item[96];
+    if (text == NULL) {
+        text = "";
+    }
+    snprintf(item, sizeof(item), "[%d] %s", number, text);
+    printf("%s║%s  ", common_color_title(), common_color_reset());
+    common_print_field(item, width);
+    printf("  %s║%s\n", common_color_title(), common_color_reset());
+}
+
+void common_print_menu_exit(const char *text)
+{
+    const int width = 42;
+    char item[96];
+    if (text == NULL) {
+        text = "返回";
+    }
+    snprintf(item, sizeof(item), "[0] %s", text);
+    printf("%s║%s  %s", common_color_title(), common_color_reset(), common_color_warning());
+    common_print_field(item, width);
+    printf("%s  %s║%s\n", common_color_reset(), common_color_title(), common_color_reset());
+}
+
+void common_print_menu_end(void)
+{
+    printf("%s╚════════════════════════════════════════════════╝%s\n", common_color_title(), common_color_reset());
+}
+
+void common_print_success(const char *message)
+{
+    if (message != NULL) {
+        printf("%s%s%s\n", common_color_success(), message, common_color_reset());
+    }
+}
+
+void common_print_warning(const char *message)
+{
+    if (message != NULL) {
+        printf("%s%s%s\n", common_color_warning(), message, common_color_reset());
+    }
+}
+
+void common_print_error(const char *message)
+{
+    if (message != NULL) {
+        printf("%s%s%s\n", common_color_error(), message, common_color_reset());
+    }
+}
+
 /* 从终端读取一行字符串 */
 int input_string_ex(const char *prompt, //输入时的提示语句
     char *buffer,  //承接数据的变量
@@ -235,6 +325,49 @@ int common_display_width(const char *str)
         str += bytes;
     }
     return width;
+}
+
+void common_table_border(const int *widths, int count,
+    const char *left, const char *middle, const char *right)
+{
+    int i;
+    if (widths == NULL || count <= 0 || left == NULL || middle == NULL || right == NULL) {
+        return;
+    }
+    printf("%s", left);
+    for (i = 0; i < count; i++) {
+        int k;
+        for (k = 0; k < widths[i] + 2; k++) {
+            printf("─");
+        }
+        printf("%s", (i == count - 1) ? right : middle);
+    }
+    printf("\n");
+}
+
+void common_table_cell(const char *text, int width)
+{
+    printf(" ");
+    common_print_field(text, width);
+    printf(" │");
+}
+
+void common_table_cell_int(int value, int width)
+{
+    char text[32];
+    snprintf(text, sizeof(text), "%d", value);
+    printf(" ");
+    common_print_field(text, width);
+    printf(" │");
+}
+
+void common_table_cell_double(double value, int width)
+{
+    char text[48];
+    snprintf(text, sizeof(text), "%.2f", value);
+    printf(" ");
+    common_print_field(text, width);
+    printf(" │");
 }
 
 void common_print_field(const char *str, int width)

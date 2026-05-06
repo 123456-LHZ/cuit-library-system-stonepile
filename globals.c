@@ -12,8 +12,11 @@ BorrowRecord *borrow_buckets[HASH_BUCKET_COUNT] = {0};
 Book *book_head = NULL;
 Account *account_head = NULL;
 BorrowRecord *borrow_record_head = NULL;
+PaymentOrder *payment_order_head = NULL;
 
 int account_count = 0;
 int book_count = 0;
 int borrow_record_count = 0;
+int payment_order_count = 0;
+int payment_next_id = 0;
 Account *current_user = NULL;

@@ -20,6 +20,11 @@
                 "${workspaceFolder}/read.c",
                 "${workspaceFolder}/record.c",
                 "${workspaceFolder}/input_steps.c",
+                "${workspaceFolder}/file_io.c",
+                "${workspaceFolder}/data_stats.c",
+                "${workspaceFolder}/system_maintain.c",
+                "${workspaceFolder}/payment.c",
+                "-lm",
                 "-o",
                 "${workspaceFolder}/main"
             ],
@@ -42,13 +47,15 @@
                     "${workspaceFolder}/file_io.c",
                     "${workspaceFolder}/data_stats.c",
                     "${workspaceFolder}/system_maintain.c",
+                    "${workspaceFolder}/payment.c",
+                    "-lm",
                     "-o",
                     "${workspaceFolder}/main.exe"
                 ]
             },
             "group": {
                 "kind": "build",
-                "isDefault": false
+                "isDefault": true
             },
             "presentation": {
                 "reveal": "silent",

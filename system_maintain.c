@@ -1,5 +1,4 @@
 #include "system_maintain.h"
-
 #include "data.h"
 #include "globals.h"
 #include "account.h"
@@ -8,42 +7,39 @@
 #include "errcodes.h"
 #include "file_io.h"
 #include "list_utils.h"
-
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
 #include <stddef.h>
 #include <direct.h>
 #include <errno.h>
-
+/*检查账户的链表的正确性（返回值是错误的数量）*/
 static int check_account_list_integrity(void)
 {
-    int issues = 0;
-    int actual_count = 0;
-    Account *prev = NULL;
-    Account *node = account_head;
-
+    int issues = 0;//储存问题的数量
+    int actual_count = 0;//储存实际的数量的数量
+    Account *prev = NULL;//储存前一个节点的指针
+    Account *node = account_head;//储存当前节点的指针
     while (node != NULL) {
         actual_count++;
-        if (node->prev != prev) {
+        if (node->prev != prev) {//如果前一个节点的指针不等于当前节点的指针，则说明有问题
             issues++;
         }
-        prev = node;
-        node = node->next;
+        prev = node;//更新前一个节点的指针
+        node = node->next;//更新当前节点的指针
     }
-    if (actual_count != account_count) {
+    if (actual_count != account_count) {//如果实际的数量的数量不等于账户的数量，则说明有问题    
         issues++;
     }
     return issues;
 }
-
+/*检查图书的链表的正确性（返回值是错误的数量）*/
 static int check_book_list_integrity(void)
 {
-    int issues = 0;
-    int actual_count = 0;
+    int issues = 0;//错误的数量
+    int actual_count = 0;//储存实际的数量的数量
     Book *prev = NULL;
     Book *node = book_head;
-
     while (node != NULL) {
         actual_count++;
         if (node->prev != prev) {
@@ -57,23 +53,22 @@ static int check_book_list_integrity(void)
     }
     return issues;
 }
-
 static int check_record_list_integrity(void)
 {
-    int issues = 0;
-    int actual_count = 0;
-    BorrowRecord *prev = NULL;
-    BorrowRecord *node = borrow_record_head;
+        int issues = 0;//错误的数量
+        int actual_count = 0;//储存实际的数量的数量
+    BorrowRecord *prev = NULL;//储存前一个节点的指针
+    BorrowRecord *node = borrow_record_head;//储存当前节点的指针
 
     while (node != NULL) {
-        actual_count++;
-        if (node->prev != prev) {
+        actual_count++;//增加实际的数量的数量
+        if (node->prev != prev) {//如果前一个节点的指针不等于当前节点的指针，则说明有问题
             issues++;
         }
-        prev = node;
-        node = node->next;
+        prev = node;//更新前一个节点的指针
+        node = node->next;//更新当前节点的指针
     }
-    if (actual_count != borrow_record_count) {
+    if (actual_count != borrow_record_count) {//如果实际的数量的数量不等于借阅记录的数量，则说明有问题
         issues++;
     }
     return issues;
@@ -368,7 +363,6 @@ static void cleanup_returned_records(void)
 
     printf("已清理 %d 条已归还记录。\n", removed);
 }
-
 /* ==================== 4. 修改管理员密码 ==================== */
 static void change_admin_password(void)
 {
@@ -396,12 +390,13 @@ void system_maintain_menu(void)
 
     while (1) {
         int choice;
-        printf("\n========== 系统维护管理 ==========\n");
-        printf("1. 系统健康检查\n");
-        printf("2. 数据备份（独立备份目录）\n");
-        printf("3. 清理已归还记录\n");
-        printf("4. 修改管理员密码\n");
-        printf("0. 返回主菜单\n");
+        common_print_title("系统维护管理");
+        common_print_menu_item(1, "系统健康检查");
+        common_print_menu_item(2, "数据备份（独立备份目录）");
+        common_print_menu_item(3, "清理已归还记录");
+        common_print_menu_item(4, "修改管理员密码");
+        common_print_menu_exit("返回主菜单");
+        common_print_menu_end();
 
         choice = input_int("请选择（0-4）：", 0, 4, "输入错误。");
         switch (choice) {

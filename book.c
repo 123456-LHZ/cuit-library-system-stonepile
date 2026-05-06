@@ -471,75 +471,48 @@ int delete_book(const char *isbn){
     printf("图书删除成功。\n");
     return ERR_OK;
 }//删除图书
-static void print_table_border(const int *widths, int count, const char *left, const char *middle, const char *right)
-{
-    printf("%s", left);
-    for (int i = 0; i < count; i++) {
-        for (int j = 0; j < widths[i] + 2; j++) {
-            printf("─");
-        }
-        printf("%s", (i == count - 1) ? right : middle);
-    }
-    printf("\n");
-}
-
-static void print_table_cell(const char *text, int width)
-{
-    printf(" ");
-    common_print_field(text, width);
-    printf(" │");
-}
-
-static void print_table_int_cell(int value, int width)
-{
-    char text[32];
-    snprintf(text, sizeof(text), "%d", value);
-    printf(" ");
-    common_print_field(text, width);
-    printf(" │");
-}
-
 /* 列出全部图书（严格对齐表格） */
 int list_books(void)
 {
     Book *current = book_head;
     int count = 0;
-    const int widths[] = {4, 13, 22, 12, 14, 4, 4, 4, 4};
+    /* 控制总表宽，避免在较窄终端中自动换行导致“错位”。 */
+    const int widths[] = {3, 13, 16, 9, 10, 4, 4, 4, 4};
 
     printf("================== 图书列表 ==================\n");
     if (current == NULL) {
         printf("（暂无图书）\n");
         return 0;
     }
-    print_table_border(widths, 9, "┌", "┬", "┐");
+    common_table_border(widths, 9, "┌", "┬", "┐");
     printf("│");
-    print_table_cell("序号", widths[0]);
-    print_table_cell("ISBN", widths[1]);
-    print_table_cell("书名", widths[2]);
-    print_table_cell("作者", widths[3]);
-    print_table_cell("出版社", widths[4]);
-    print_table_cell("分类", widths[5]);
-    print_table_cell("库存", widths[6]);
-    print_table_cell("借出", widths[7]);
-    print_table_cell("次数", widths[8]);
+    common_table_cell("序号", widths[0]);
+    common_table_cell("ISBN", widths[1]);
+    common_table_cell("书名", widths[2]);
+    common_table_cell("作者", widths[3]);
+    common_table_cell("出版社", widths[4]);
+    common_table_cell("分类", widths[5]);
+    common_table_cell("库存", widths[6]);
+    common_table_cell("借出", widths[7]);
+    common_table_cell("次数", widths[8]);
     printf("\n");
-    print_table_border(widths, 9, "├", "┼", "┤");
+    common_table_border(widths, 9, "├", "┼", "┤");
     while (current != NULL) {
         count++;
         printf("│");
-        print_table_int_cell(count, widths[0]);
-        print_table_cell(current->isbn, widths[1]);
-        print_table_cell(current->title, widths[2]);
-        print_table_cell(current->author, widths[3]);
-        print_table_cell(current->publisher, widths[4]);
-        print_table_cell(book_category_name(current->category), widths[5]);
-        print_table_int_cell(current->total, widths[6]);
-        print_table_int_cell(current->borrowed, widths[7]);
-        print_table_int_cell(current->borrowe_count, widths[8]);
+        common_table_cell_int(count, widths[0]);
+        common_table_cell(current->isbn, widths[1]);
+        common_table_cell(current->title, widths[2]);
+        common_table_cell(current->author, widths[3]);
+        common_table_cell(current->publisher, widths[4]);
+        common_table_cell(book_category_name(current->category), widths[5]);
+        common_table_cell_int(current->total, widths[6]);
+        common_table_cell_int(current->borrowed, widths[7]);
+        common_table_cell_int(current->borrowe_count, widths[8]);
         printf("\n");
         current = current->next;
     }
-    print_table_border(widths, 9, "└", "┴", "┘");
+    common_table_border(widths, 9, "└", "┴", "┘");
     printf("共 %d 本图书\n", count);
     return count;
 }
@@ -576,28 +549,28 @@ int search_book_by_keyword(const char *keyword){
     }
     qsort(book_scores,index,sizeof(BookScore),compare_score_desc);
     printf("==============搜索结果==============\n");
-    const int widths[] = {4, 13, 22, 12, 14, 4};
-    print_table_border(widths, 6, "┌", "┬", "┐");
+    const int widths[] = {3, 13, 16, 9, 10, 4};
+    common_table_border(widths, 6, "┌", "┬", "┐");
     printf("│");
-    print_table_cell("排名", widths[0]);
-    print_table_cell("ISBN", widths[1]);
-    print_table_cell("书名", widths[2]);
-    print_table_cell("作者", widths[3]);
-    print_table_cell("出版社", widths[4]);
-    print_table_cell("分类", widths[5]);
+    common_table_cell("排名", widths[0]);
+    common_table_cell("ISBN", widths[1]);
+    common_table_cell("书名", widths[2]);
+    common_table_cell("作者", widths[3]);
+    common_table_cell("出版社", widths[4]);
+    common_table_cell("分类", widths[5]);
     printf("\n");
-    print_table_border(widths, 6, "├", "┼", "┤");
+    common_table_border(widths, 6, "├", "┼", "┤");
     for(int i=0;i<index;i++){
         printf("│");
-        print_table_int_cell(i + 1, widths[0]);
-        print_table_cell(book_scores[i].book.isbn, widths[1]);
-        print_table_cell(book_scores[i].book.title, widths[2]);
-        print_table_cell(book_scores[i].book.author, widths[3]);
-        print_table_cell(book_scores[i].book.publisher, widths[4]);
-        print_table_cell(book_category_name(book_scores[i].book.category), widths[5]);
+        common_table_cell_int(i + 1, widths[0]);
+        common_table_cell(book_scores[i].book.isbn, widths[1]);
+        common_table_cell(book_scores[i].book.title, widths[2]);
+        common_table_cell(book_scores[i].book.author, widths[3]);
+        common_table_cell(book_scores[i].book.publisher, widths[4]);
+        common_table_cell(book_category_name(book_scores[i].book.category), widths[5]);
         printf("\n");
     }
-    print_table_border(widths, 6, "└", "┴", "┘");
+    common_table_border(widths, 6, "└", "┴", "┘");
     printf("共 %d 本图书\n", index);
     free(book_scores);
     return ERR_OK;
@@ -614,14 +587,15 @@ int book_menu(void)
         return ERR_PERMISSION;
     }
     while (1) {
-        printf("===========图书资源管理===========\n");
-        printf("1. 增加图书\n");
-        printf("2. 修改图书\n");
-        printf("3. 删除图书\n");
-        printf("4. 查找图书\n");    
-        printf("5. 列出图书\n");
-        printf("6. 关键字搜索图书\n");
-        printf("0. 退出\n");
+        common_print_title("图书资源管理");
+        common_print_menu_item(1, "增加图书");
+        common_print_menu_item(2, "修改图书");
+        common_print_menu_item(3, "删除图书");
+        common_print_menu_item(4, "查找图书");
+        common_print_menu_item(5, "列出图书");
+        common_print_menu_item(6, "关键字搜索图书");
+        common_print_menu_exit("退出图书管理");
+        common_print_menu_end();
         int choice = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
         switch (choice) {
         case 1: {   
@@ -634,9 +608,9 @@ int book_menu(void)
             }
             int result = add_book(&new_book);
             if (result == ERR_OK)
-                printf("增加图书成功。\n");
+                common_print_success("增加图书成功。");
             else
-                printf("增加图书失败（错误码 %d）。\n", result);
+                printf("%s增加图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
             common_wait_for_continue(NULL);
             break;
         }
@@ -650,9 +624,9 @@ int book_menu(void)
             }
             int result = update_book(isbn);
             if (result == ERR_OK)
-                printf("修改图书成功。\n");
+                common_print_success("修改图书成功。");
             else
-                printf("修改图书失败（错误码 %d）。\n", result);
+                printf("%s修改图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
             common_wait_for_continue(NULL);
             break;
         }
@@ -665,13 +639,13 @@ int book_menu(void)
             }
             int result = delete_book(isbn);
             if (result == ERR_OK)
-                printf("删除图书成功。\n");
+                common_print_success("删除图书成功。");
             else if (result == ERR_BORROWED)
-                printf("该图书有借出记录，无法删除。\n");
+                common_print_warning("该图书有借出记录，无法删除。");
             else if (result == ERR_NOT_FOUND)
-                printf("未找到该ISBN的图书。\n");
+                common_print_warning("未找到该ISBN的图书。");
             else
-                printf("删除图书失败（错误码 %d）。\n", result);
+                printf("%s删除图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
             common_wait_for_continue(NULL);
             break;
         }

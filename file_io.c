@@ -3,6 +3,7 @@
 #include "account.h"
 #include "book.h"
 #include "record.h"
+#include "payment.h"
 #include "list_utils.h"
 #include <stdio.h>
 #include <string.h>
@@ -21,28 +22,28 @@ static void trim_right_spaces(char *s)
 {
     size_t len = 0;
     if (s == NULL) {
-        return;     //把空字符串给排除
+        return;
     }
     len = strlen(s);
     while (len > 0 && isspace((unsigned char)s[len - 1])) {
-        s[len - 1] = '\0';//把末尾的空格给去掉
+        s[len - 1] = '\0';
         len--;
     }
 }
 /* 从固定宽度文本字段安全拷贝到目标缓冲区，并保证以 '\0' 结尾。 */
 static void copy_fixed_field(
-    char *dest,//作为目标的缓冲（承接被拷贝的字符串）
-     size_t dest_size, //目标缓冲的大小
-     const char *src, //源字符串（被拷贝的字符串）
-     size_t width //被拷贝的字符串的长度
+    char *dest,
+     size_t dest_size,
+     const char *src,
+     size_t width
     )
 {
-    if (dest == NULL || src == NULL || dest_size == 0) return;//把非法的传入的参数的给排除
-    size_t max_copy = width < dest_size - 1 ? width : dest_size - 1;//通过三元运算符来确定最大拷贝的长度
-    size_t copy_len = strnlen(src, max_copy);//通过自定义的 my_strnlen 函数来确定拷贝的长度
-    memcpy(dest, src, copy_len);//通过memcpy函数来拷贝字符串
-    dest[copy_len] = '\0';//把末尾的空字符给加上去（防止拷贝的字符串长度小于目标缓冲的大小）
-    trim_right_spaces(dest);//通过trim_right_spaces函数来去掉末尾的空格
+    if (dest == NULL || src == NULL || dest_size == 0) return;
+    size_t max_copy = width < dest_size - 1 ? width : dest_size - 1;
+    size_t copy_len = strnlen(src, max_copy);
+    memcpy(dest, src, copy_len);
+    dest[copy_len] = '\0';
+    trim_right_spaces(dest);
 }
 /* 校验一行记录是否至少达到解析所需的最小长度。 */
 static int has_required_width(const char *line, size_t required_width)
@@ -51,27 +52,27 @@ static int has_required_width(const char *line, size_t required_width)
 }
 /* 按固定宽度写入文本字段；超出宽度时返回 0，避免静默截断。 */
 static int write_fixed_field(
-    FILE *fp,//要写入的文件指针
-    const char *text,//要写入的字符串
-    size_t width//要写入的字符串的长度
+    FILE *fp,
+    const char *text,
+    size_t width
     )
 {
-    size_t len = 0;//要写入的字符串的长度（先初始化为0）
-    size_t i = 0;//要写入的字符串的索引（先初始化为0）
-    if (fp == NULL) return 0;//把非法的传入的参数的给排除
-    if (text == NULL) text = "";//把空字符串给排除（把空字符串转换为空字符串）
-    len = strnlen(text, width + 1);//通过strnlen 函数来确定要写入的字符串的长度
-    if (len > width) return 0;//把非法的传入的参数的给排除
-    if (fwrite(text, 1, len, fp) != len) return 0;//把非法的传入的参数的给排除
-    for (i = len; i < width; ++i) if (fputc(' ', fp) == EOF) return 0;//把非法的传入的参数的给排除
-    return 1;//返回1表示写入成功
+    size_t len = 0;
+    size_t i = 0;
+    if (fp == NULL) return 0;
+    if (text == NULL) text = "";
+    len = strnlen(text, width + 1);
+    if (len > width) return 0;
+    if (fwrite(text, 1, len, fp) != len) return 0;
+    for (i = len; i < width; ++i) if (fputc(' ', fp) == EOF) return 0;
+    return 1;
 }
 /* 将 int 转为文本后按固定宽度写入。 */
 static int write_int_field(FILE *fp, int value, size_t width)
 {
     char buffer[32] = {0};
     if (snprintf(buffer, sizeof(buffer), "%d", value) < 0) {
-        return 0;//把非法的传入的参数的给排除
+        return 0;
     }
     return write_fixed_field(fp, buffer, width);
 }
@@ -163,7 +164,6 @@ static int parse_record_line_fallback(
     if (matched < 6) {
         return 0;
     }
-
     id_buf[id_buf_size - 1] = '\0';
     account_id_buf[account_id_buf_size - 1] = '\0';
     book_isbn_buf[book_isbn_buf_size - 1] = '\0';
@@ -211,6 +211,7 @@ static void load_account_data(void){
             continue;
         }
         memset(acc, 0, sizeof(Account));
+        /* 账户文件前两段为固定宽度用户名和密码。 */
         copy_fixed_field(acc->use_name, sizeof(acc->use_name), line, username_field_width);
         copy_fixed_field(acc->password, sizeof(acc->password), line + username_field_width, password_field_width);
         if (acc->use_name[0] == '\0') {
@@ -222,6 +223,7 @@ static void load_account_data(void){
         acc->fine = 0.0;
         acc->role = 0;
         acc->borrow_num = 0;
+        /* 兼容旧记录：优先读取空格分隔的扩展字段，失败时退回固定宽度 ID。 */
             int borrow_limit = 0;
             int borrow_count = 0;
             double fine = 0.0;
@@ -273,6 +275,7 @@ static void load_account_data(void){
 /* 从 book.txt 加载图书数据并建立图书链表与 ISBN 哈希索引。 */
 static void load_book_data(void){
     FILE* fp = fopen("book.txt","r");
+    /*在没有打开文件的情况下，输出错误信息*/
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
@@ -283,7 +286,8 @@ static void load_book_data(void){
         return;
     }
     char line[1024];
-    int loaded_count = 0;
+    int loaded_count = 0;//记录读取的次数
+    /*开始依次每行进行数据的读取*/
     while(fgets(line, sizeof(line), fp) != NULL) {
         const size_t isbn_field_width = sizeof(((Book *)0)->isbn);
         const size_t title_field_width = sizeof(((Book *)0)->title);
@@ -376,58 +380,58 @@ static void load_record_data(void)
     Account *acc_iter = account_head;
     while (acc_iter != NULL) {
         acc_iter->fine = 0.0;
+        acc_iter->borrow_count = 0;
+        acc_iter->borrow_num = 0;
+        acc_iter->borrow_list = NULL;
         acc_iter = acc_iter->next;
+    }
+    Book *book_iter = book_head;
+    while (book_iter != NULL) {
+        book_iter->borrowed = 0;
+        book_iter->borrowe_count = 0;
+        book_iter->borrow_list = NULL;
+        book_iter = book_iter->next;
     }
     while (fgets(line, sizeof(line), fp) != NULL) {
         line[strcspn(line, "\n")] = '\0';
         if (line[0] == '\0') continue;
-        // 定义各字段宽度（与 save_records 严格对应）
-        const size_t id_width           = sizeof(((BorrowRecord *)0)->id);
-        const size_t account_id_width   = sizeof(((Account *)0)->id);
-        const size_t book_isbn_width    = sizeof(((Book *)0)->isbn);
-        const size_t borrow_time_width  = 12;   // 时间戳最长 12 字符
-        const size_t return_time_width  = 12;
-        const size_t is_returned_width  = 2;
-        const size_t fine_width         = 10;
-        // 计算各字段偏移
-        const size_t account_id_offset  = id_width;
-        const size_t book_isbn_offset   = account_id_offset + account_id_width;
-        const size_t borrow_time_offset = book_isbn_offset + book_isbn_width;
-        const size_t return_time_offset = borrow_time_offset + borrow_time_width;
-        const size_t is_returned_offset = return_time_offset + return_time_width;
-        const size_t fine_offset        = is_returned_offset + is_returned_width;
+        const size_t id_width           = sizeof(((BorrowRecord *)0)->id);      // 记录ID字段宽度
+        const size_t account_id_width   = sizeof(((Account *)0)->id);           // 账户ID字段宽度
+        const size_t book_isbn_width    = sizeof(((Book *)0)->isbn);            // 图书ISBN字段宽度
+        const size_t borrow_time_width  = 12;                                   // 借书时间戳字段宽度
+        const size_t return_time_width  = 12;                                   // 还书时间戳字段宽度
+        const size_t is_returned_width  = 2;                                    // 是否归还字段宽度
+        const size_t fine_width         = 10;                                   // 罚款字段宽度
+        const size_t account_id_offset  = id_width;                             // 账户ID字段起始位置
+        const size_t book_isbn_offset   = account_id_offset + account_id_width; // 图书ISBN字段起始位置
+        const size_t borrow_time_offset = book_isbn_offset + book_isbn_width;   // 借书时间字段起始位置
+        const size_t return_time_offset = borrow_time_offset + borrow_time_width; // 还书时间字段起始位置
+        const size_t is_returned_offset = return_time_offset + return_time_width; // 是否归还字段起始位置
+        const size_t fine_offset        = is_returned_offset + is_returned_width; // 罚款字段起始位置
         const size_t min_record_width   = fine_offset + fine_width;
         int parsed_by_fixed_width = has_required_width(line, min_record_width);
         int parsed_ok = 0;
-        // 分配节点
         BorrowRecord *rec = (BorrowRecord *)malloc(sizeof(BorrowRecord));
         if (rec == NULL) continue;
         memset(rec, 0, sizeof(BorrowRecord));
-        // 读取记录ID
         char id_buf[30] = {0};
-        // 读取账户ID
         char account_id_buf[30] = {0};
-        // 读取图书ISBN
         char book_isbn_buf[30] = {0};
         if (parsed_by_fixed_width) {
-            // 固定宽度解析
             copy_fixed_field(id_buf, sizeof(id_buf), line, id_width);
             copy_fixed_field(account_id_buf, sizeof(account_id_buf), line + account_id_offset, account_id_width);
             copy_fixed_field(book_isbn_buf, sizeof(book_isbn_buf), line + book_isbn_offset, book_isbn_width);
-            // 读取借书时间戳
-            char borrow_time_buf[13] = {0};
+            char borrow_time_buf[13] = {0}; // 临时保存固定宽度解析出的借书时间戳
             copy_fixed_field(borrow_time_buf, sizeof(borrow_time_buf), line + borrow_time_offset, borrow_time_width);
             if (!parse_time_field(borrow_time_buf, &rec->borrow_time)) {
                 parsed_by_fixed_width = 0;
             }
-            // 读取还书时间戳
-            char return_time_buf[13] = {0};
+            char return_time_buf[13] = {0}; // 临时保存固定宽度解析出的还书时间戳
             copy_fixed_field(return_time_buf, sizeof(return_time_buf), line + return_time_offset, return_time_width);
             if (parsed_by_fixed_width && !parse_time_field(return_time_buf, &rec->return_time)) {
                 parsed_by_fixed_width = 0;
             }
-            // 读取是否归还
-            char is_returned_buf[3] = {0};
+            char is_returned_buf[3] = {0}; // 临时保存固定宽度解析出的归还状态
             copy_fixed_field(is_returned_buf, sizeof(is_returned_buf), line + is_returned_offset, is_returned_width);
             if (parsed_by_fixed_width && !parse_int_field(is_returned_buf, &rec->is_returned)) {
                 parsed_by_fixed_width = 0;
@@ -436,8 +440,7 @@ static void load_record_data(void)
                 parsed_ok = 1;
             }
         }
-        if (!parsed_ok) {
-            // 空格分隔解析（兼容手工编辑）
+        if (!parsed_ok) { // 固定宽度解析失败时，尝试按空格分隔格式解析
             if (!parse_record_line_fallback(
                     line,
                     id_buf, sizeof(id_buf),
@@ -456,8 +459,7 @@ static void load_record_data(void)
             free(rec);
             continue;
         }
-        // 罚款改为按时间实时计算，不读取文件中的 fine 字段
-        rec->fine = 0.0;
+        rec->fine = 0.0; // 不直接使用文件中的 fine，后面根据借阅时间重新计算
         if (rec->is_returned != 0 && rec->is_returned != 1) {
             free(rec);
             continue;
@@ -467,32 +469,22 @@ static void load_record_data(void)
         } else {
             rec->fine = calc_fine_from_times(rec->borrow_time, now);
         }
-        // 查找关联的账户和图书
-        Account *acc = find_account_by_id(account_id_buf);
-        Book *book = find_book_by_isbn(book_isbn_buf);
+        Account *acc = find_account_by_id(account_id_buf); // 通过记录中的账户ID关联账户
+        Book *book = find_book_by_isbn(book_isbn_buf);     // 通过记录中的ISBN关联图书
         if (acc == NULL || book == NULL) {
+            printf("警告：借阅记录 %s 关联的账户 %s 或图书 %s 不存在，已跳过。\n",
+                   rec->id, account_id_buf, book_isbn_buf);
             free(rec);
-            continue;   // 关联数据不存在则跳过该记录
+            continue;
         }
         rec->account = acc;
         rec->book = book;
-        if (rec->is_returned == 1) {
-            acc->fine += rec->fine;
-            acc->borrow_count++;
-        } else {
-            acc->borrow_count++;
-            acc->borrow_num++;
-            book->borrowed++;
-        }
-        book->borrowe_count++;
-        // 插入全局双向链表
-        if (!common_dlist_push_front((void **)&borrow_record_head, rec,
+        if (!common_dlist_push_front((void **)&borrow_record_head, rec, // 插入全局借阅记录链表
                                      offsetof(BorrowRecord, prev), offsetof(BorrowRecord, next))) {
             free(rec);
             continue;
         }
-        // 插入按记录ID的哈希表
-        if (!common_hash_push_front((void **)borrow_buckets, HASH_BUCKET_COUNT,
+        if (!common_hash_push_front((void **)borrow_buckets, HASH_BUCKET_COUNT, // 插入记录ID哈希表
                                     rec->id, rec,
                                     offsetof(BorrowRecord, prev_hash), offsetof(BorrowRecord, next_hash))) {
             common_slist_remove_node((void **)&borrow_record_head, rec,
@@ -500,8 +492,7 @@ static void load_record_data(void)
             free(rec);
             continue;
         }
-        // 插入账户的借阅链表
-        if (!common_dlist_push_front((void **)&acc->borrow_list, rec,
+        if (!common_dlist_push_front((void **)&acc->borrow_list, rec, // 插入账户自己的借阅链表
                                      offsetof(BorrowRecord, prev_account), offsetof(BorrowRecord, next_account))) {
             common_remove_node_with_hash((void **)&borrow_record_head, (void **)borrow_buckets,
                                          HASH_BUCKET_COUNT, rec->id, rec,
@@ -510,8 +501,7 @@ static void load_record_data(void)
             free(rec);
             continue;
         }
-        // 插入图书的借阅链表
-        if (!common_dlist_push_front((void **)&book->borrow_list, rec,
+        if (!common_dlist_push_front((void **)&book->borrow_list, rec, // 插入图书自己的借阅链表
                                      offsetof(BorrowRecord, prev_book), offsetof(BorrowRecord, next_book))) {
             common_slist_remove_node((void **)&acc->borrow_list, rec,
                                      offsetof(BorrowRecord, prev_account), offsetof(BorrowRecord, next_account));
@@ -522,6 +512,14 @@ static void load_record_data(void)
             free(rec);
             continue;
         }
+        if (rec->is_returned == 1) {
+            acc->fine += rec->fine;
+        } else {
+            acc->borrow_num++;
+            book->borrowed++;
+        }
+        acc->borrow_count++;
+        book->borrowe_count++;
 
         loaded_count++;
     }
@@ -529,6 +527,74 @@ static void load_record_data(void)
     fclose(fp);
     borrow_record_count = loaded_count;
 }
+
+/* 从 payments.txt 加载模拟支付订单历史。 */
+static void load_payment_order_data(void)
+{
+    FILE *fp = fopen("payments.txt", "r");
+    char line[512];
+    int loaded_count = 0;
+    int max_order_id = 0;
+    if (fp == NULL) {
+        return;
+    }
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        char create_buf[32] = {0};
+        char expire_buf[32] = {0};
+        char paid_buf[32] = {0};
+        int matched = 0;
+        int numeric_id = 0;
+        PaymentOrder *order = NULL;
+        line[strcspn(line, "\n")] = '\0';
+        if (line[0] == '\0') {
+            continue;
+        }
+        order = (PaymentOrder *)malloc(sizeof(PaymentOrder));
+        if (order == NULL) {
+            continue;
+        }
+        memset(order, 0, sizeof(PaymentOrder));
+        matched = sscanf(
+            line,
+            " %29s %29s %29s %29s %lf %19s %d %31s %31s %31s",
+            order->order_id,
+            order->account_id,
+            order->username,
+            order->record_id,
+            &order->amount,
+            order->method,
+            &order->status,
+            create_buf,
+            expire_buf,
+            paid_buf
+        );
+        if (matched != 10 ||
+            !parse_time_field(create_buf, &order->create_time) ||
+            !parse_time_field(expire_buf, &order->expire_time) ||
+            !parse_time_field(paid_buf, &order->paid_time)) {
+            free(order);
+            continue;
+        }
+        payment_refresh_order_status(order);
+        if (!common_dlist_push_front((void **)&payment_order_head, order,
+                                     offsetof(PaymentOrder, prev), offsetof(PaymentOrder, next))) {
+            free(order);
+            continue;
+        }
+        if (order->order_id[0] == 'P') {
+            numeric_id = atoi(order->order_id + 1);
+            if (numeric_id > max_order_id) {
+                max_order_id = numeric_id;
+            }
+        }
+        loaded_count++;
+    }
+    fclose(fp);
+    payment_order_count = loaded_count;
+    payment_set_next_id(max_order_id);
+}
+
+/* 将全部账户数据保存到 account.txt，格式与 load_account_data 对应。 */
 static void save_account_data(void){
     FILE* fp = fopen("account.txt","w");
     if(fp == NULL) {
@@ -630,6 +696,48 @@ static void save_record_data(void)
     }
     fclose(fp);
 }
+
+/* 将模拟支付订单历史保存到 payments.txt。 */
+static void save_payment_order_data(void)
+{
+    FILE *fp = fopen("payments.txt", "w");
+    if (fp == NULL) {
+        char err_msg[128] = {0};
+        if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
+            printf("Failed to open payments.txt: %s\n", err_msg);
+        } else {
+            printf("Failed to open payments.txt, errno=%d\n", errno);
+        }
+        return;
+    }
+    PaymentOrder *order = payment_order_head;
+    while (order != NULL && order->next != NULL) {
+        order = order->next;
+    }
+    while (order != NULL) {
+        payment_refresh_order_status(order);
+        if (fprintf(fp, "%s %s %s %s %.17g %s %d ",
+                    order->order_id,
+                    order->account_id,
+                    order->username,
+                    order->record_id,
+                    order->amount,
+                    order->method,
+                    order->status) < 0 ||
+            !write_time_field(fp, order->create_time, 20) ||
+            fputc(' ', fp) == EOF ||
+            !write_time_field(fp, order->expire_time, 20) ||
+            fputc(' ', fp) == EOF ||
+            !write_time_field(fp, order->paid_time, 20) ||
+            fputc('\n', fp) == EOF) {
+            printf("Failed to write payments.txt\n");
+            break;
+        }
+        order = order->prev;
+    }
+    fclose(fp);
+}
+
 /* 对外统一加载入口：按账户→图书→借阅记录顺序执行，且仅加载一次。 */
 void load_all_data(void)
 {
@@ -640,6 +748,7 @@ void load_all_data(void)
     load_account_data();
     load_book_data();
     load_record_data();
+    load_payment_order_data();
     already_loaded = 1;
 }
 /* 对外统一保存入口（当前预留，待后续实现具体保存逻辑）。 */
@@ -648,4 +757,5 @@ void save_all_data(void)
     save_account_data();
     save_book_data();
     save_record_data();
+    save_payment_order_data();
 }
