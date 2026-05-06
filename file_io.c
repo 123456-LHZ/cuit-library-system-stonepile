@@ -21,23 +21,28 @@ static void trim_right_spaces(char *s)
 {
     size_t len = 0;
     if (s == NULL) {
-        return;
+        return;     //把空字符串给排除
     }
     len = strlen(s);
     while (len > 0 && isspace((unsigned char)s[len - 1])) {
-        s[len - 1] = '\0';
+        s[len - 1] = '\0';//把末尾的空格给去掉
         len--;
     }
 }
 /* 从固定宽度文本字段安全拷贝到目标缓冲区，并保证以 '\0' 结尾。 */
-static void copy_fixed_field(char *dest, size_t dest_size, const char *src, size_t width)
+static void copy_fixed_field(
+    char *dest,//作为目标的缓冲（承接被拷贝的字符串）
+     size_t dest_size, //目标缓冲的大小
+     const char *src, //源字符串（被拷贝的字符串）
+     size_t width //被拷贝的字符串的长度
+    )
 {
-    if (dest == NULL || src == NULL || dest_size == 0) return;
-    size_t max_copy = width < dest_size - 1 ? width : dest_size - 1;
-    size_t copy_len = strnlen(src, max_copy);
-    memcpy(dest, src, copy_len);
-    dest[copy_len] = '\0';
-    trim_right_spaces(dest);
+    if (dest == NULL || src == NULL || dest_size == 0) return;//把非法的传入的参数的给排除
+    size_t max_copy = width < dest_size - 1 ? width : dest_size - 1;//通过三元运算符来确定最大拷贝的长度
+    size_t copy_len = strnlen(src, max_copy);//通过自定义的 my_strnlen 函数来确定拷贝的长度
+    memcpy(dest, src, copy_len);//通过memcpy函数来拷贝字符串
+    dest[copy_len] = '\0';//把末尾的空字符给加上去（防止拷贝的字符串长度小于目标缓冲的大小）
+    trim_right_spaces(dest);//通过trim_right_spaces函数来去掉末尾的空格
 }
 /* 校验一行记录是否至少达到解析所需的最小长度。 */
 static int has_required_width(const char *line, size_t required_width)
@@ -45,36 +50,28 @@ static int has_required_width(const char *line, size_t required_width)
     return line != NULL && strlen(line) >= required_width;
 }
 /* 按固定宽度写入文本字段；超出宽度时返回 0，避免静默截断。 */
-static int write_fixed_field(FILE *fp, const char *text, size_t width)
+static int write_fixed_field(
+    FILE *fp,//要写入的文件指针
+    const char *text,//要写入的字符串
+    size_t width//要写入的字符串的长度
+    )
 {
-    size_t len = 0;
-    size_t i = 0;
-    if (fp == NULL) {
-        return 0;
-    }
-    if (text == NULL) {
-        text = "";
-    }
-    len = strnlen(text, width + 1);
-    if (len > width) {
-        return 0;
-    }
-    if (fwrite(text, 1, len, fp) != len) {
-        return 0;
-    }
-    for (i = len; i < width; ++i) {
-        if (fputc(' ', fp) == EOF) {
-            return 0;
-        }
-    }
-    return 1;
+    size_t len = 0;//要写入的字符串的长度（先初始化为0）
+    size_t i = 0;//要写入的字符串的索引（先初始化为0）
+    if (fp == NULL) return 0;//把非法的传入的参数的给排除
+    if (text == NULL) text = "";//把空字符串给排除（把空字符串转换为空字符串）
+    len = strnlen(text, width + 1);//通过strnlen 函数来确定要写入的字符串的长度
+    if (len > width) return 0;//把非法的传入的参数的给排除
+    if (fwrite(text, 1, len, fp) != len) return 0;//把非法的传入的参数的给排除
+    for (i = len; i < width; ++i) if (fputc(' ', fp) == EOF) return 0;//把非法的传入的参数的给排除
+    return 1;//返回1表示写入成功
 }
 /* 将 int 转为文本后按固定宽度写入。 */
 static int write_int_field(FILE *fp, int value, size_t width)
 {
     char buffer[32] = {0};
     if (snprintf(buffer, sizeof(buffer), "%d", value) < 0) {
-        return 0;
+        return 0;//把非法的传入的参数的给排除
     }
     return write_fixed_field(fp, buffer, width);
 }
@@ -481,7 +478,13 @@ static void load_record_data(void)
         rec->book = book;
         if (rec->is_returned == 1) {
             acc->fine += rec->fine;
+            acc->borrow_count++;
+        } else {
+            acc->borrow_count++;
+            acc->borrow_num++;
+            book->borrowed++;
         }
+        book->borrowe_count++;
         // 插入全局双向链表
         if (!common_dlist_push_front((void **)&borrow_record_head, rec,
                                      offsetof(BorrowRecord, prev), offsetof(BorrowRecord, next))) {
