@@ -6,6 +6,16 @@
 #include <limits.h>
 #include <ctype.h>
 #include <math.h>
+/* 安全的 strnlen 替代实现，最多检查 maxlen 个字符。 */
+size_t my_strnlen(const char *s, size_t maxlen)
+{
+    size_t len = 0;
+    if (s == NULL) return 0;
+    while (len < maxlen && s[len] != '\0') {
+        len++;
+    }
+    return len;
+}
 /* 判断字符串中是否含有数字 */
 static int line_has_digit(const char *s)
 {
@@ -196,5 +206,76 @@ void common_wait_for_continue(const char *prompt)
         ? prompt
         : "即将返回菜单，输入任意键继续...";
     (void)input_string_ex(msg, line, sizeof(line), 1, NULL);
+}
+
+static int common_utf8_char_bytes(unsigned char c)
+{
+    if (c < 0x80) return 1;
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+static int common_utf8_char_width(unsigned char c)
+{
+    return (c < 0x80) ? 1 : 2;
+}
+
+int common_display_width(const char *str)
+{
+    int width = 0;
+    if (str == NULL) {
+        return 0;
+    }
+    while (*str != '\0') {
+        unsigned char c = (unsigned char)*str;
+        int bytes = common_utf8_char_bytes(c);
+        width += common_utf8_char_width(c);
+        str += bytes;
+    }
+    return width;
+}
+
+void common_print_field(const char *str, int width)
+{
+    int used = 0;
+    int limit;
+    const char *p;
+
+    if (width <= 0) {
+        return;
+    }
+    if (str == NULL) {
+        str = "";
+    }
+
+    if (common_display_width(str) <= width) {
+        printf("%s", str);
+        used = common_display_width(str);
+    } else {
+        limit = (width > 3) ? width - 3 : width;
+        p = str;
+        while (*p != '\0' && used < limit) {
+            unsigned char c = (unsigned char)*p;
+            int bytes = common_utf8_char_bytes(c);
+            int char_width = common_utf8_char_width(c);
+            if (used + char_width > limit) {
+                break;
+            }
+            printf("%.*s", bytes, p);
+            used += char_width;
+            p += bytes;
+        }
+        if (width > 3) {
+            printf("...");
+            used += 3;
+        }
+    }
+
+    while (used < width) {
+        putchar(' ');
+        used++;
+    }
 }
 

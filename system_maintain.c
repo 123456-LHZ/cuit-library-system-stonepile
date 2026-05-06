@@ -260,6 +260,7 @@ static void backup_data_to_separate_files(void)
     char account_path[256];
     char book_path[256];
     char record_path[256];
+    char current_dir[260];
 
     time_t now = time(NULL);
     struct tm *tm_buf = localtime(&now);
@@ -295,7 +296,16 @@ static void backup_data_to_separate_files(void)
         return;
     }
 
-    printf("备份成功：%s\n", backup_dir);
+    printf("备份成功。\n");
+    if (_getcwd(current_dir, sizeof(current_dir)) != NULL) {
+        printf("备份目录位置：%s\\%s\n", current_dir, backup_dir);
+    } else {
+        printf("备份目录位置：当前程序运行目录下的 %s\n", backup_dir);
+    }
+    printf("已生成备份文件：\n");
+    printf("1. %s\n", account_path);
+    printf("2. %s\n", book_path);
+    printf("3. %s\n", record_path);
 }
 
 /* ==================== 3. 清理已归还记录 ==================== */

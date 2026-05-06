@@ -169,7 +169,15 @@ static const char *book_prompt_step(int step)
     case 3:
         return "请输入出版社: ";
     case 4:
-        return "请输入图书分类（1文学 2科技 3历史 4艺术 5教育 6经济 7其他）: ";
+        return "\n请选择图书分类：\n"
+               "  1. 文学\n"
+               "  2. 科技\n"
+               "  3. 历史\n"
+               "  4. 艺术\n"
+               "  5. 教育\n"
+               "  6. 经济\n"
+               "  7. 其他\n"
+               "请输入分类编号（1-7）: ";
     case 5:
         return "请输入本次入库数量（正整数）: ";
     default:
@@ -366,7 +374,15 @@ int update_book(const char *isbn){
                 break;
             case 4: {
                 int c = input_int(
-                    "请输入新分类（1文学 2科技 3历史 4艺术 5教育 6经济 7其他）: ",
+                    "\n请选择新的图书分类：\n"
+                    "  1. 文学\n"
+                    "  2. 科技\n"
+                    "  3. 历史\n"
+                    "  4. 艺术\n"
+                    "  5. 教育\n"
+                    "  6. 经济\n"
+                    "  7. 其他\n"
+                    "请输入分类编号（1-7）: ",
                     (int)BOOK_CAT_LITERATURE, (int)BOOK_CAT_OTHER,
                     "请输入1-7之间的整数。");
                 if (c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER)
@@ -383,12 +399,30 @@ int update_book(const char *isbn){
     }
     return ERR_OK;
 }//修改图书
-/* 删除图书 */
+/* 删除图书 - 显示信息并让用户确认 */
 int delete_book(const char *isbn){
     if(isbn==NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
     if(target==NULL) return ERR_NOT_FOUND;
     if(target->borrowed>0) return ERR_BORROWED;
+
+    /* 显示图书完整信息让用户确认 */
+    printf("\n=== 确认删除以下图书 ===\n");
+    printf("ISBN: %s\n", target->isbn);
+    printf("书名: %s\n", target->title);
+    printf("作者: %s\n", target->author);
+    printf("出版社: %s\n", target->publisher);
+    printf("分类: %s\n", book_category_name(target->category));
+    printf("库存: %d\n", target->total);
+    printf("借出: %d\n", target->borrowed);
+    printf("借出次数: %d\n", target->borrowe_count);
+    printf("========================\n");
+    int confirm = common_confirm_yes_no("确定要删除这本书吗？(y/n): ");
+    if (confirm != 1) {
+        printf("已取消删除。\n");
+        return ERR_OK;
+    }
+
     if(common_remove_node_with_hash(
         (void **)&book_head,
         (void **)book_buckets,
@@ -403,34 +437,41 @@ int delete_book(const char *isbn){
     free(target);
     if (book_count > 0)
         book_count--;
+    printf("图书删除成功。\n");
     return ERR_OK;
 }//删除图书
-/* 列出全部图书 */
+/* 列出全部图书（严格对齐表格） */
 int list_books(void)
 {
     Book *current = book_head;
     int count = 0;
 
-    printf("==============图书列表==============\n");
+    printf("================== 图书列表 ==================\n");
     if (current == NULL) {
         printf("（暂无图书）\n");
-        printf("当前图书总数：%d\n", book_count);
         return 0;
     }
+    printf("┌──────┬──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┬────────┬────────┬────────┐\n");
+    printf("│ 序号 │ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 分类   │ 库存   │ 借出   │ 次数   │\n");
+    printf("├──────┼──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┼────────┼────────┼────────┤\n");
     while (current != NULL) {
         count++;
-        printf("==========第%d本图书信息==========\n", count);
-        printf("ISBN: %s\n", current->isbn);
-        printf("书名: %s\n", current->title);
-        printf("作者: %s\n", current->author);
-        printf("出版社: %s\n", current->publisher);
-        printf("分类: %s\n", book_category_name(current->category));
-        printf("库存: %d\n", current->total);
-        printf("借出: %d\n", current->borrowed);
-        printf("借出次数: %d\n", current->borrowe_count);
+        printf("│ %4d │ ", count);
+        common_print_field(current->isbn, 16);
+        printf(" │ ");
+        common_print_field(current->title, 40);
+        printf(" │ ");
+        common_print_field(current->author, 20);
+        printf(" │ ");
+        common_print_field(current->publisher, 30);
+        printf(" │ ");
+        common_print_field(book_category_name(current->category), 6);
+        printf(" │ %6d │ %6d │ %6d │\n",
+               current->total, current->borrowed, current->borrowe_count);
         current = current->next;
     }
-    printf("当前图书总数：%d\n", book_count);
+    printf("└──────┴──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┴────────┴────────┴────────┘\n");
+    printf("共 %d 本图书\n", count);
     return count;
 }
 /* 按关键字搜索图书 */
@@ -466,15 +507,24 @@ int search_book_by_keyword(const char *keyword){
     }
     qsort(book_scores,index,sizeof(BookScore),compare_score_desc);
     printf("==============搜索结果==============\n");
+    printf("┌──────┬──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┐\n");
+    printf("│ 排名 │ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 分类   │\n");
+    printf("├──────┼──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┤\n");
     for(int i=0;i<index;i++){
-        printf("==========第%d本图书信息==========\n", i+1);
-        printf("ISBN: %s\n", book_scores[i].book.isbn);
-        printf("书名: %s\n", book_scores[i].book.title);
-        printf("作者: %s\n", book_scores[i].book.author);
-        printf("出版社: %s\n", book_scores[i].book.publisher);
-        printf("分类: %s\n", book_category_name(book_scores[i].book.category));
+        printf("│ %4d │ ", i+1);
+        common_print_field(book_scores[i].book.isbn, 16);
+        printf(" │ ");
+        common_print_field(book_scores[i].book.title, 40);
+        printf(" │ ");
+        common_print_field(book_scores[i].book.author, 20);
+        printf(" │ ");
+        common_print_field(book_scores[i].book.publisher, 30);
+        printf(" │ ");
+        common_print_field(book_category_name(book_scores[i].book.category), 6);
+        printf(" │\n");
     }
-    printf("共%d本图书。\n",index);
+    printf("└──────┴──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┘\n");
+    printf("共 %d 本图书\n", index);
     free(book_scores);
     return ERR_OK;
 }
@@ -501,7 +551,7 @@ int book_menu(void)
         int choice = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
         switch (choice) {
         case 1: {   
-            printf("请输入新图书的信息（在书号处直接回车可取消）：\n");
+            printf("请输入新图书的信息（在ISBN（书号）处直接回车可取消）：\n");
             Book new_book;   // 局部变量，不是指针
             if (input_book_data(&new_book) == 0) {
                 printf("取消增加图书。\n");
@@ -533,8 +583,8 @@ int book_menu(void)
             break;
         }
         case 3: {
-            printf("请输入要删除的图书的ISBN（直接回车可取消操作）：\n");
-            if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "ISBN不能为空。") <= 0 || isbn[0] == '\0') {
+            printf("请输入要删除的图书的ISBN（书号）（直接回车可取消操作）：\n");
+            if (input_string_ex("ISBN（书号）: ", isbn, sizeof(isbn), 1, "ISBN不能为空。") <= 0 || isbn[0] == '\0') {
                 printf("取消删除图书。\n");
                 common_wait_for_continue(NULL);
                 break;
@@ -542,6 +592,10 @@ int book_menu(void)
             int result = delete_book(isbn);
             if (result == ERR_OK)
                 printf("删除图书成功。\n");
+            else if (result == ERR_BORROWED)
+                printf("该图书有借出记录，无法删除。\n");
+            else if (result == ERR_NOT_FOUND)
+                printf("未找到该ISBN的图书。\n");
             else
                 printf("删除图书失败（错误码 %d）。\n", result);
             common_wait_for_continue(NULL);
