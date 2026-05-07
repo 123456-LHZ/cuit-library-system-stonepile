@@ -11,24 +11,30 @@
 #include <stddef.h>
 #include <limits.h>
 #include <errno.h>
-
 static int account_next_id = 0;
 static int account_initialized = 0;
+/* 菜单会话行是否展示当前账户（1：有会话；退出登录后置 0。模块首次就绪时若有默认 current_user 则置 1）。 */
+static int account_banner_session_ok = 0;
 static Account default_admin_user = {
     .borrow_limit = 10,
-    .borrow_count = 0,
-    .use_name = "admin",
+    .total_borrow_count = 0,
+    .username = "admin",
     .password = "admin",
     .id = "0",
     .fine = 0.0,
     .role = 1,
-    .borrow_num = 0,
+    .current_borrow_count = 0,
     .prev = NULL,
     .next = NULL,
     .next_hash = NULL,
     .prev_hash = NULL,
     .borrow_list = NULL
 };
+
+int account_is_builtin_default(const Account *account)
+{
+    return account != NULL && account == &default_admin_user;
+}
 
 static int input_int_cancelable(const char *prompt, int min, int max, int *out_value)
 {
@@ -116,10 +122,11 @@ static void ensure_account_initialized(void)
             current_user = first_admin;
         }
         account_initialized = 1;
+        account_banner_session_ok = (current_user != NULL);
         return;
     }
     (void)common_dlist_push_front((void **)&account_head, &default_admin_user, offsetof(Account, prev), offsetof(Account, next));
-    (void)common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, default_admin_user.use_name, &default_admin_user,
+    (void)common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, default_admin_user.username, &default_admin_user,
         offsetof(Account, prev_hash), offsetof(Account, next_hash));
     account_count = 1;
     account_next_id = 0;
@@ -127,6 +134,7 @@ static void ensure_account_initialized(void)
         current_user = &default_admin_user;
     }
     account_initialized = 1;
+    account_banner_session_ok = (current_user != NULL);
 }
 
 void account_set_next_id(int next_id)
@@ -155,7 +163,8 @@ static int account_apply_step(int step, const char *buffer, void *userdata)
 
     switch (step) {
     case 0:
-        snprintf(account->use_name, sizeof(account->use_name), "%s", buffer);
+        snprintf(account->username, sizeof(account->username), "%s", buffer);
+        common_trim_inplace(account->username);
         break;
     case 1:
         snprintf(account->password, sizeof(account->password), "%s", buffer);
@@ -170,7 +179,7 @@ static int account_username_match(const void *node, const void *key)//比较用�
 {
     const Account *a = (const Account *)node;
     const char *username = (const char *)key;
-    return strcmp(a->use_name, username) == 0;
+    return common_str_equal_trimmed(a->username, username);
 }
 /* 获取当前登录用户 */
 Account* account_get_current_user(void)
@@ -221,13 +230,18 @@ int check_account_status(Account *account, int role)
 /* 按用户名查找账户 */
 Account *find_account_by_username(const char *username)
 {
+    char key[sizeof(((Account *)0)->username)];
     ensure_account_initialized();
     if (username == NULL)
+        return NULL;
+    snprintf(key, sizeof(key), "%s", username);
+    common_trim_inplace(key);
+    if (key[0] == '\0')
         return NULL;
     return (Account *)common_hash_find_node(
         (void **)account_buckets,
         HASH_BUCKET_COUNT,
-        username,
+        key,
         offsetof(Account, next_hash),
         account_username_match);
 }
@@ -235,12 +249,17 @@ Account *find_account_by_username(const char *username)
 /* 按编号查找账户 */
 Account *find_account_by_id(const char *id)
 {
+    char key[sizeof(((Account *)0)->id)];
     ensure_account_initialized();
     if (id == NULL)
         return NULL;
+    snprintf(key, sizeof(key), "%s", id);
+    common_trim_inplace(key);
+    if (key[0] == '\0')
+        return NULL;
     Account *current = account_head;
     while (current != NULL) {
-        if (strcmp(current->id, id) == 0) {
+        if (common_str_equal_trimmed(current->id, key)) {
             return current;
         }
         current = current->next;
@@ -274,7 +293,7 @@ int register_account(void)
         free(acc);
         return ERR_INVALID_ACCOUNT;
     }
-    if (find_account_by_username(acc->use_name) != NULL) {
+    if (find_account_by_username(acc->username) != NULL) {
         printf("用户名已存在。\n");
         free(acc);
         return ERR_DUPLICATE;
@@ -282,15 +301,15 @@ int register_account(void)
     account_next_id++;
     snprintf(acc->id, sizeof(acc->id), "%d", account_next_id);
     acc->borrow_limit = 10;
-    acc->borrow_count = 0;
+    acc->total_borrow_count = 0;
     acc->fine = 0.0;
     acc->role = 0;
-    acc->borrow_num = 0;
+    acc->current_borrow_count = 0;
     if (!common_dlist_push_front((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next))) {
         free(acc);
         return ERR_MEMORY;
     }
-    if (!common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, acc->use_name, acc,
+    if (!common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, acc->username, acc,
         offsetof(Account, prev_hash), offsetof(Account, next_hash))) {
         (void)common_slist_remove_node((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next));
         free(acc);
@@ -320,7 +339,7 @@ int login_account(void)
             free(new_account);
             return ERR_INVALID_ACCOUNT;
         }
-        found = find_account_by_username(new_account->use_name);
+        found = find_account_by_username(new_account->username);
         if (found == NULL) {
             printf("未找到用户，请重新输入用户名或注册新用户\n");
             continue;
@@ -329,8 +348,9 @@ int login_account(void)
             printf("密码错误，请重新输入密码\n");
             continue;
         }
-        printf("登录成功,欢迎用户%s\n", new_account->use_name);
+        printf("登录成功,欢迎用户%s\n", new_account->username);
         current_user = found;
+        account_banner_session_ok = 1;
         free(new_account);
         return ERR_OK;
     }
@@ -341,6 +361,100 @@ void logout_account(void)
 {
     ensure_account_initialized();
     current_user = NULL;
+    account_banner_session_ok = 0;
+}
+
+static int account_utf8_char_bytes(unsigned char c)
+{
+    if (c < 0x80)
+        return 1;
+    if ((c & 0xE0) == 0xC0)
+        return 2;
+    if ((c & 0xF0) == 0xE0)
+        return 3;
+    if ((c & 0xF8) == 0xF0)
+        return 4;
+    return 1;
+}
+
+/* 菜单展示：最多保留前 keep_chars 个 UTF-8 字符，后续省略为「…」（与 common 表格逻辑一致，按码点截断） */
+static void account_username_display_short(const char *username, int keep_chars, char *out, size_t outsz)
+{
+    const char *p;
+    const char *start;
+    int n;
+
+    if (out == NULL || outsz == 0)
+        return;
+    out[0] = '\0';
+    if (username == NULL || username[0] == '\0')
+        return;
+    start = username;
+    p = username;
+    n = 0;
+    while (*p != '\0' && n < keep_chars) {
+        int bytes = account_utf8_char_bytes((unsigned char)*p);
+        int k;
+        for (k = 0; k < bytes; k++) {
+            if (p[k] == '\0') {
+                bytes = k;
+                break;
+            }
+        }
+        if (bytes <= 0)
+            break;
+        p += bytes;
+        n++;
+    }
+    if (*p == '\0')
+        snprintf(out, outsz, "%.*s", (int)(p - start), start);
+    else
+        snprintf(out, outsz, "%.*s…", (int)(p - start), start);
+}
+
+static void account_session_pad_to_width(int displayed_width, int target)
+{
+    while (displayed_width < target) {
+        putchar(' ');
+        displayed_width++;
+    }
+}
+
+void account_print_menu_session_row(void)
+{
+    const int width = 70;
+    char user_show[48];
+    const char *RST = common_color_reset();
+
+    ensure_account_initialized();
+    printf("%s║%s  ", common_color_title(), RST);
+    if (!account_banner_session_ok || current_user == NULL) {
+        int u = 0;
+        printf("账户名：");
+        u += common_display_width("账户名：");
+        printf("%s没登录%s", common_color_warning(), RST);
+        u += common_display_width("没登录");
+        printf("    权限：");
+        u += common_display_width("    权限：");
+        printf("-");
+        u += common_display_width("-");
+        account_session_pad_to_width(u, width);
+    } else {
+        const char *role_txt = current_user->role == 1 ? "管理员" : "读者";
+        const char *role_col = current_user->role == 1 ? common_color_warning() : common_color_success();
+        int u = 0;
+        account_username_display_short(current_user->username, 7, user_show, sizeof(user_show));
+        printf("账户名：");
+        u += common_display_width("账户名：");
+        printf("%s", user_show);
+        u += common_display_width(user_show);
+        printf("    权限：");
+        u += common_display_width("    权限：");
+        printf("%s%s%s", role_col, role_txt, RST);
+        u += common_display_width(role_txt);
+        account_session_pad_to_width(u, width);
+    }
+    printf("  %s║%s\n", common_color_title(), RST);
 }
 
 /* 修改当前用户密码 */
@@ -417,20 +531,20 @@ int update_account_info(Account *account)
     if (account == NULL)
         return ERR_PARAM;
     printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f\n",
-           account->use_name, account->password, account->role, account->borrow_count,
-           account->borrow_num, account->borrow_limit, account->fine);
+           account->username, account->password, account->role, account->total_borrow_count,
+           account->current_borrow_count, account->borrow_limit, account->fine);
     while (1) {
         printf("请输入要修改的信息：1.用户名 2.密码 3.角色 4.借书总次数 5.当前在借数量 6.借阅上限 7.罚款金额 0.确定并退出\n");
         int choice = input_int("请输入要修改的信息：", 0, 7, "输入错误，请输入0-7。");
         switch (choice) {
         case 1: {
-            char new_username[sizeof(account->use_name)];
+            char new_username[sizeof(account->username)];
             if (input_string_ex("请输入新的用户名（直接回车可取消）：", new_username, sizeof(new_username), 1, "读取输入失败。") <= 0
                 || new_username[0] == '\0') {
                 printf("取消修改用户名。\n");
                 break;
             }
-            snprintf(account->use_name, sizeof(account->use_name), "%s", new_username);
+            snprintf(account->username, sizeof(account->username), "%s", new_username);
             break;
         }
         case 2: {
@@ -458,7 +572,7 @@ int update_account_info(Account *account)
                 printf("取消修改借书次数。\n");
                 break;
             }
-            account->borrow_num = value;
+            account->current_borrow_count = value;
             break;
         }
         case 5: {
@@ -467,7 +581,7 @@ int update_account_info(Account *account)
                 printf("取消修改当前在借数量。\n");
                 break;
             }
-            account->borrow_count = value;
+            account->total_borrow_count = value;
             break;
         }
         case 6: {
@@ -489,9 +603,9 @@ int update_account_info(Account *account)
             break;
         }
         case 0:
-            printf("修改成功，新的账户信息为：%s %s role=%d borrow_count=%d borrow_num=%d borrow_limit=%d fine=%f\n",
-                   account->use_name, account->password, account->role, account->borrow_count,
-                   account->borrow_num, account->borrow_limit, account->fine);
+            printf("修改成功，新的账户信息为：%s %s role=%d total_borrow_count=%d current_borrow_count=%d borrow_limit=%d fine=%f\n",
+                   account->username, account->password, account->role, account->total_borrow_count,
+                   account->current_borrow_count, account->borrow_limit, account->fine);
             printf("是否继续修改？(输入1继续修改，输入0确定并退出)\n");
             if (input_int("请输入要继续修改的信息：", 0, 1, "输入错误，请输入0-1。") == 0) {
                 return ERR_OK;
@@ -511,10 +625,14 @@ int delete_account(Account *account)
     ensure_account_initialized();
     if (account == NULL)
         return ERR_PARAM;
+    if (account->borrow_list != NULL) {
+        common_print_warning("该账户仍有关联借阅记录，无法删除。");
+        return ERR_BORROWED;
+    }
 
     printf("此账户的用户名为：%s，密码为：%s，角色为：%d，借书总次数为：%d，当前在借数量为：%d，借阅上限为：%d，罚款金额为：%f\n",
-           account->use_name, account->password, account->role,
-           account->borrow_count, account->borrow_num, account->borrow_limit, account->fine);
+           account->username, account->password, account->role,
+           account->total_borrow_count, account->current_borrow_count, account->borrow_limit, account->fine);
 
     int choice = input_int("是否删除此账户？(输入1删除，输入0取消)", 0, 1,
                            "输入错误，请输入0-1。");
@@ -523,7 +641,7 @@ int delete_account(Account *account)
                 (void **)&account_head,
                 (void **)account_buckets,
                 HASH_BUCKET_COUNT,
-                account->use_name,
+                account->username,
                 account,
                 offsetof(Account, prev),
                 offsetof(Account, next),
@@ -531,6 +649,7 @@ int delete_account(Account *account)
                 offsetof(Account, next_hash))) {
             if (account == current_user) {
                 current_user = NULL;
+                account_banner_session_ok = 0;
             }
             account_count--;
             free(account);
@@ -565,8 +684,32 @@ int list_accounts(void)
     }
     Account *current = account_head;
     int count = 0;
-    const int widths[] = {4, 10, 12, 8, 6, 6, 8, 8, 8};
+    int widths[] = {4, 6, 4, 2, 4, 6, 8, 8, 8};
     printf("================== 账户列表 ==================\n");
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "用户名");
+    common_update_table_width(&widths[2], "密码");
+    common_update_table_width(&widths[3], "ID");
+    common_update_table_width(&widths[4], "角色");
+    common_update_table_width(&widths[5], "总借阅");
+    common_update_table_width(&widths[6], "当前在借");
+    common_update_table_width(&widths[7], "借阅上限");
+    common_update_table_width(&widths[8], "罚款金额");
+    while (current != NULL) {
+        count++;
+        common_update_table_width_int(&widths[0], count);
+        common_update_table_width(&widths[1], current->username);
+        common_update_table_width(&widths[2], current->password);
+        common_update_table_width(&widths[3], current->id);
+        common_update_table_width(&widths[4], role_to_string(current->role));
+        common_update_table_width_int(&widths[5], current->total_borrow_count);
+        common_update_table_width_int(&widths[6], current->current_borrow_count);
+        common_update_table_width_int(&widths[7], current->borrow_limit);
+        common_update_table_width_double(&widths[8], current->fine);
+        current = current->next;
+    }
+    current = account_head;
+    count = 0;
     common_table_border(widths, 9, "┌", "┬", "┐");
     printf("│");
     common_table_cell("序号", widths[0]);
@@ -581,18 +724,24 @@ int list_accounts(void)
     printf("\n");
     common_table_border(widths, 9, "├", "┼", "┤");
     while (current != NULL) {
+        char w0[16], w5[16], w6[16], w7[16], w8[48];
+        const char *row[9];
         count++;
-        printf("│");
-        common_table_cell_int(count, widths[0]);
-        common_table_cell(current->use_name, widths[1]);
-        common_table_cell(current->password, widths[2]);
-        common_table_cell(current->id, widths[3]);
-        common_table_cell(role_to_string(current->role), widths[4]);
-        common_table_cell_int(current->borrow_count, widths[5]);
-        common_table_cell_int(current->borrow_num, widths[6]);
-        common_table_cell_int(current->borrow_limit, widths[7]);
-        common_table_cell_double(current->fine, widths[8]);
-        printf("\n");
+        snprintf(w0, sizeof(w0), "%d", count);
+        snprintf(w5, sizeof(w5), "%d", current->total_borrow_count);
+        snprintf(w6, sizeof(w6), "%d", current->current_borrow_count);
+        snprintf(w7, sizeof(w7), "%d", current->borrow_limit);
+        snprintf(w8, sizeof(w8), "%.2f", current->fine);
+        row[0] = w0;
+        row[1] = current->username;
+        row[2] = current->password;
+        row[3] = current->id;
+        row[4] = role_to_string(current->role);
+        row[5] = w5;
+        row[6] = w6;
+        row[7] = w7;
+        row[8] = w8;
+        common_table_row_wrapped(9, row, widths);
         current = current->next;
     }
     common_table_border(widths, 9, "└", "┴", "┘");
@@ -646,16 +795,109 @@ static Account *select_find_account_type(void)
     }
 }
 
+static void account_admin_handle_choice(int choice)
+{
+    ensure_account_initialized();
+    switch (choice) {
+    case 1: {
+        Account *account = select_find_account_type();
+        if (account == NULL)
+            break;
+        {
+            int widths[] = {12, 4};
+            char total_borrow_count_text[32];
+            char current_borrow_count_text[32];
+            char borrow_limit_text[32];
+            char fine_text[48];
+            snprintf(total_borrow_count_text, sizeof(total_borrow_count_text), "%d", account->total_borrow_count);
+            snprintf(current_borrow_count_text, sizeof(current_borrow_count_text), "%d", account->current_borrow_count);
+            snprintf(borrow_limit_text, sizeof(borrow_limit_text), "%d", account->borrow_limit);
+            snprintf(fine_text, sizeof(fine_text), "%.2f", account->fine);
+            common_update_table_width(&widths[0], "项目");
+            common_update_table_width(&widths[0], "用户名");
+            common_update_table_width(&widths[0], "密码");
+            common_update_table_width(&widths[0], "ID");
+            common_update_table_width(&widths[0], "角色");
+            common_update_table_width(&widths[0], "借书总次数");
+            common_update_table_width(&widths[0], "当前在借数量");
+            common_update_table_width(&widths[0], "借阅上限");
+            common_update_table_width(&widths[0], "罚款金额");
+            common_update_table_width(&widths[1], account->username);
+            common_update_table_width(&widths[1], account->password);
+            common_update_table_width(&widths[1], account->id);
+            common_update_table_width(&widths[1], role_to_string(account->role));
+            common_update_table_width(&widths[1], total_borrow_count_text);
+            common_update_table_width(&widths[1], current_borrow_count_text);
+            common_update_table_width(&widths[1], borrow_limit_text);
+            common_update_table_width(&widths[1], fine_text);
+            printf("================== 账户详情 ==================\n");
+            common_table_border(widths, 2, "┌", "┬", "┐");
+            {
+                const char *hdr[] = { "项目", "值" };
+                common_table_row_wrapped(2, hdr, widths);
+            }
+            common_table_border(widths, 2, "├", "┼", "┤");
+            {
+                const char *r1[] = { "用户名", account->username };
+                const char *r2[] = { "密码", account->password };
+                const char *r3[] = { "ID", account->id };
+                const char *r4[] = { "角色", role_to_string(account->role) };
+                const char *r5[] = { "借书总次数", total_borrow_count_text };
+                const char *r6[] = { "当前在借数量", current_borrow_count_text };
+                const char *r7[] = { "借阅上限", borrow_limit_text };
+                const char *r8[] = { "罚款金额", fine_text };
+                common_table_row_wrapped(2, r1, widths);
+                common_table_row_wrapped(2, r2, widths);
+                common_table_row_wrapped(2, r3, widths);
+                common_table_row_wrapped(2, r4, widths);
+                common_table_row_wrapped(2, r5, widths);
+                common_table_row_wrapped(2, r6, widths);
+                common_table_row_wrapped(2, r7, widths);
+                common_table_row_wrapped(2, r8, widths);
+            }
+            common_table_border(widths, 2, "└", "┴", "┘");
+        }
+        common_wait_for_continue(NULL);
+        break;
+    }
+    case 2: {
+        Account *account = select_find_account_type();
+        if (account == NULL)
+            break;
+        update_account_info(account);
+        common_wait_for_continue(NULL);
+        break;
+    }
+    case 3: {
+        Account *account = select_find_account_type();
+        if (account == NULL)
+            break;
+        delete_account(account);
+        common_wait_for_continue(NULL);
+        break;
+    }
+    case 4:
+        list_accounts();
+        common_wait_for_continue(NULL);
+        break;
+    default:
+        printf("输入错误，请重新输入。\n");
+        common_wait_for_continue(NULL);
+        break;
+    }
+}
+
 /* 管理员账户子菜单 */
 static int account_admin_menu(void)
 {
     ensure_account_initialized();
     if (check_account_status(current_user, 1) != ERR_OK) {
-        printf("您没有权限访问此功能,请使用管理员账户登录\n");
+        common_print_warning("您没有权限访问此功能,请使用管理员账户登录");
         common_wait_for_continue(NULL);
         return ERR_PERMISSION;
     }
     while (1) {
+        int choice;
         common_print_title("账户管理员操作");
         common_print_menu_item(1, "查找账户");
         common_print_menu_item(2, "修改账户信息");
@@ -663,78 +905,11 @@ static int account_admin_menu(void)
         common_print_menu_item(4, "列出所有账户");
         common_print_menu_exit("返回账户菜单");
         common_print_menu_end();
-        int choice = input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入0-4。");
-        switch (choice) {
-        case 1: {
-            Account *account = select_find_account_type();
-            if (account == NULL)
-                continue;
-            printf("================== 账户详情 ==================\n");
-            printf("┌──────────────────────────────┬────────────────────────────────────────────┐\n");
-            printf("│ 项目                         │ 值                                         │\n");
-            printf("├──────────────────────────────┼────────────────────────────────────────────┤\n");
-            printf("│ ");
-            common_print_field("用户名", 28);
-            printf(" │ ");
-            common_print_field(account->use_name, 42);
-            printf(" │\n");
-            printf("│ ");
-            common_print_field("密码", 28);
-            printf(" │ ");
-            common_print_field(account->password, 42);
-            printf(" │\n");
-            printf("│ ");
-            common_print_field("ID", 28);
-            printf(" │ ");
-            common_print_field(account->id, 42);
-            printf(" │\n");
-            printf("│ ");
-            common_print_field("角色", 28);
-            printf(" │ ");
-            common_print_field(role_to_string(account->role), 42);
-            printf(" │\n");
-            printf("│ ");
-            common_print_field("借书总次数", 28);
-            printf(" │ %-42d │\n", account->borrow_count);
-            printf("│ ");
-            common_print_field("当前在借数量", 28);
-            printf(" │ %-42d │\n", account->borrow_num);
-            printf("│ ");
-            common_print_field("借阅上限", 28);
-            printf(" │ %-42d │\n", account->borrow_limit);
-            printf("│ ");
-            common_print_field("罚款金额", 28);
-            printf(" │ %-42.2f │\n", account->fine);
-            printf("└──────────────────────────────┴────────────────────────────────────────────┘\n");
-            common_wait_for_continue(NULL);
-            break;
-        }
-        case 2: {
-            Account *account = select_find_account_type();
-            if (account == NULL)
-                continue;
-            update_account_info(account);
-            common_wait_for_continue(NULL);
-            break;
-        }
-        case 3: {
-            Account *account = select_find_account_type();
-            if (account == NULL)
-                continue;
-            delete_account(account);
-            common_wait_for_continue(NULL);
-            break;
-        }
-        case 4:
-            list_accounts();
-            common_wait_for_continue(NULL);
-            break;
-        case 0:
+        common_print_menu_tip("涉及读者与管理员资料；查找后请核对再修改或删除，避免误伤账户。[0]=返回上一级");
+        choice = input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入0-4。");
+        if (choice == 0)
             return ERR_OK;
-        default:
-            printf("输入错误，请重新输入。\n");
-            break;
-        }
+        account_admin_handle_choice(choice);
     }
 }
 
@@ -748,15 +923,16 @@ void account_menu(void)
 {
     ensure_account_initialized();
     while (1) {
+        int choice;
         common_print_title("登录 / 账户");
         common_print_menu_item(1, "注册账户");
         common_print_menu_item(2, "登录账户");
         common_print_menu_item(3, "退出登录");
         common_print_menu_item(4, "修改密码");
-        common_print_menu_item(5, "进入账户管理员操作");
         common_print_menu_exit("返回主菜单");
         common_print_menu_end();
-        int choice = input_int("请选择你要进行的操作（0-5）：", 0, 5, "输入错误，请输入0-5。");
+        common_print_menu_tip("[1]注册 [2]登录 [3]退出登录 [4]修改本人密码。维护他人账户请从主菜单「管理员操作」进入。[0]=回主菜单");
+        choice = input_int("请选择你要进行的操作（0-4）：", 0, 4, "输入错误，请输入0-4。");
         switch (choice) {
         case 1:
             register_account();
@@ -766,19 +942,28 @@ void account_menu(void)
             login_account();
             common_wait_for_continue(NULL);
             break;
-        case 3:
+        case 3: {
+            Account *logged = account_get_current_user();
+            if (logged == NULL) {
+                common_print_hint("当前无登录会话，无需退出。");
+                common_wait_for_continue(NULL);
+                break;
+            }
+            if (common_confirm_yes_no("确定要退出当前账户吗？(y/n) ") != 1) {
+                common_print_hint("已取消退出登录。");
+                common_wait_for_continue(NULL);
+                break;
+            }
             logout_account();
+            common_print_success("您已成功退出登录。");
             common_wait_for_continue(NULL);
             break;
+        }
         case 4:
             update_account_password();
             common_wait_for_continue(NULL);
             break;
-        case 5:
-            account_admin_menu();
-            break;
         case 0:
-            printf("退出系统\n");
             return;
         default:
             printf("输入错误，请重新输入。\n");

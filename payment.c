@@ -2,6 +2,7 @@
 #include "account.h"
 #include "common.h"
 #include "errcodes.h"
+#include "file_io.h"
 #include "globals.h"
 #include "list_utils.h"
 #include "record.h"
@@ -11,17 +12,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
+#ifdef _WIN32
+#include <conio.h>
+#include <windows.h>
+#endif
+/*控制金额的精度，保留两位小数*/
 static double normalize_amount(double value)
 {
     return fabs(value) < 0.005 ? 0.0 : value;
 }
-
+/*设置支付订单的下一个ID*/
 void payment_set_next_id(int next_id)
 {
     payment_next_id = next_id < 0 ? 0 : next_id;
 }
-
+/*返回支付订单的状态文本(使用枚举类型)*/
 const char *payment_status_text(int status)
 {
     switch (status) {
@@ -37,12 +42,58 @@ const char *payment_status_text(int status)
         return "未知";
     }
 }
-
+/*返回支付范围的文本(使用记录ID)*/
 static const char *payment_scope_text(const char *record_id)
 {
-    return (record_id != NULL && strcmp(record_id, "ALL") == 0) ? "全部欠款" : "单条记录";
+    char buf[sizeof(((PaymentOrder *)0)->record_id)];
+    if (record_id == NULL) {
+        return "单条记录";
+    }
+    snprintf(buf, sizeof(buf), "%s", record_id);
+    common_trim_inplace(buf);
+    return (strcmp(buf, "ALL") == 0) ? "全部欠款" : "单条记录";
 }
 
+static long payment_remaining_seconds(PaymentOrder *order);
+
+static void update_table_width(int *width, const char *text)
+{
+    int display_width;
+    if (width == NULL) {
+        return;
+    }
+    display_width = common_display_width(text);
+    if (display_width > *width) {
+        *width = display_width;
+    }
+}
+
+static void format_payment_amount(double amount, char *buffer, size_t buffer_size)
+{
+    if (buffer == NULL || buffer_size == 0) {
+        return;
+    }
+    snprintf(buffer, buffer_size, "%.2f", amount);
+}
+
+static void format_remaining_time_text(PaymentOrder *order, char *buffer, size_t buffer_size)
+{
+    long remaining;
+    long minutes;
+    long seconds;
+    if (buffer == NULL || buffer_size == 0) {
+        return;
+    }
+    if (order == NULL || order->status != PAYMENT_PENDING) {
+        snprintf(buffer, buffer_size, "-");
+        return;
+    }
+    remaining = payment_remaining_seconds(order);
+    minutes = remaining / 60;
+    seconds = remaining % 60;
+    snprintf(buffer, buffer_size, "%ld分%02ld秒", minutes, seconds);
+}
+/* 根据当前时间刷新待支付订单状态。 */
 void payment_refresh_order_status(PaymentOrder *order)
 {
     if (order == NULL || order->status != PAYMENT_PENDING) {
@@ -51,6 +102,11 @@ void payment_refresh_order_status(PaymentOrder *order)
     if (time(NULL) > order->expire_time) {
         order->status = PAYMENT_EXPIRED;
     }
+}
+
+static void persist_payment_changes(void)
+{
+    save_all_data();
 }
 
 static long payment_remaining_seconds(PaymentOrder *order)
@@ -68,25 +124,67 @@ static void print_order_detail(PaymentOrder *order)
     char create_text[32];
     char expire_text[32];
     char paid_text[32];
+    char amount_text[48];
+    char remaining_text[32];
+    int widths[] = {8, 24};
     if (order == NULL) {
         return;
     }
     payment_refresh_order_status(order);
+    format_payment_amount(order->amount, amount_text, sizeof(amount_text));
+    format_remaining_time_text(order, remaining_text, sizeof(remaining_text));
+    format_time_safe(order->create_time, create_text, sizeof(create_text));
+    format_time_safe(order->expire_time, expire_text, sizeof(expire_text));
+    format_time_safe(order->paid_time, paid_text, sizeof(paid_text));
+
+    update_table_width(&widths[1], order->order_id);
+    update_table_width(&widths[1], order->username);
+    update_table_width(&widths[1], order->account_id);
+    update_table_width(&widths[1], payment_scope_text(order->record_id));
+    update_table_width(&widths[1], order->record_id);
+    update_table_width(&widths[1], amount_text);
+    update_table_width(&widths[1], order->method);
+    update_table_width(&widths[1], payment_status_text(order->status));
+    update_table_width(&widths[1], create_text);
+    update_table_width(&widths[1], expire_text);
+    update_table_width(&widths[1], paid_text);
+    update_table_width(&widths[0], "剩余时间");
+    update_table_width(&widths[1], remaining_text);
+
     printf("\n========== 支付订单信息 ==========\n");
-    printf("订单号：%s\n", order->order_id);
-    printf("账户：%s（ID: %s）\n", order->username, order->account_id);
-    printf("支付范围：%s\n", payment_scope_text(order->record_id));
-    printf("关联记录：%s\n", order->record_id);
-    printf("支付金额：%.2f 元\n", order->amount);
-    printf("支付方式：%s\n", order->method);
-    printf("订单状态：%s\n", payment_status_text(order->status));
-    printf("创建时间：%s\n", format_time_safe(order->create_time, create_text, sizeof(create_text)));
-    printf("过期时间：%s\n", format_time_safe(order->expire_time, expire_text, sizeof(expire_text)));
-    printf("支付时间：%s\n", format_time_safe(order->paid_time, paid_text, sizeof(paid_text)));
-    if (order->status == PAYMENT_PENDING) {
-        printf("剩余支付时间：%ld 秒\n", payment_remaining_seconds(order));
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    {
+        const char *hrow[] = { "字段", "内容" };
+        common_table_row_wrapped(2, hrow, widths);
     }
-    printf("==================================\n");
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *r1[] = { "订单号", order->order_id };
+        const char *r2[] = { "用户名", order->username };
+        const char *r3[] = { "账户ID", order->account_id };
+        const char *r4[] = { "支付范围", payment_scope_text(order->record_id) };
+        const char *r5[] = { "关联记录", order->record_id };
+        const char *r6[] = { "支付金额", amount_text };
+        const char *r7[] = { "支付方式", order->method };
+        const char *r8[] = { "订单状态", payment_status_text(order->status) };
+        const char *r9[] = { "创建时间", create_text };
+        const char *r10[] = { "过期时间", expire_text };
+        const char *r11[] = { "支付时间", paid_text };
+        const char *r12[] = { "剩余时间", remaining_text };
+        common_table_row_wrapped(2, r1, widths);
+        common_table_row_wrapped(2, r2, widths);
+        common_table_row_wrapped(2, r3, widths);
+        common_table_row_wrapped(2, r4, widths);
+        common_table_row_wrapped(2, r5, widths);
+        common_table_row_wrapped(2, r6, widths);
+        common_table_row_wrapped(2, r7, widths);
+        common_table_row_wrapped(2, r8, widths);
+        common_table_row_wrapped(2, r9, widths);
+        common_table_row_wrapped(2, r10, widths);
+        common_table_row_wrapped(2, r11, widths);
+        common_table_row_wrapped(2, r12, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
 }
 
 static int insert_payment_order(PaymentOrder *order)
@@ -144,9 +242,11 @@ static PaymentOrder *create_payment_order(Account *account, const char *record_i
     payment_next_id++;
     snprintf(order->order_id, sizeof(order->order_id), "P%06d", payment_next_id);
     snprintf(order->account_id, sizeof(order->account_id), "%s", account->id);
-    snprintf(order->username, sizeof(order->username), "%s", account->use_name);
+    snprintf(order->username, sizeof(order->username), "%s", account->username);
     snprintf(order->record_id, sizeof(order->record_id), "%s", record_id);
+    common_trim_inplace(order->record_id);
     snprintf(order->method, sizeof(order->method), "%s", method);
+    common_trim_inplace(order->method);
     order->amount = amount;
     order->status = PAYMENT_PENDING;
     order->create_time = now;
@@ -157,23 +257,27 @@ static PaymentOrder *create_payment_order(Account *account, const char *record_i
         payment_next_id--;
         return NULL;
     }
+    persist_payment_changes();
     return order;
 }
 
 static BorrowRecord *find_record_by_id_for_account(Account *account, const char *record_id)
 {
+    char key[sizeof(((BorrowRecord *)0)->id)];
     BorrowRecord *record = NULL;
     if (account == NULL || record_id == NULL) {
         return NULL;
     }
-    record = account->borrow_list;
-    while (record != NULL) {
-        if (strcmp(record->id, record_id) == 0) {
-            return record;
-        }
-        record = record->next_account;
+    snprintf(key, sizeof(key), "%s", record_id);
+    common_trim_inplace(key);
+    if (key[0] == '\0') {
+        return NULL;
     }
-    return NULL;
+    record = find_borrow_record_by_id(key);
+    if (record == NULL || record->account != account) {
+        return NULL;
+    }
+    return record;
 }
 
 static void apply_record_payment(Account *account, BorrowRecord *record)
@@ -212,40 +316,85 @@ static int finish_payment_order(PaymentOrder *order, Account *account)
         printf("订单已超时，无法支付。\n");
         return ERR_INVALID_ACCOUNT;
     }
-    if (strcmp(order->record_id, "ALL") == 0) {
-        apply_all_payment(account);
-    } else {
-        record = find_record_by_id_for_account(account, order->record_id);
-        if (record == NULL || record->fine <= 0.0) {
-            printf("关联罚款记录不存在或已缴清。\n");
-            return ERR_NOT_FOUND;
+    {
+        char scope_id[sizeof(order->record_id)];
+        snprintf(scope_id, sizeof(scope_id), "%s", order->record_id);
+        common_trim_inplace(scope_id);
+        if (strcmp(scope_id, "ALL") == 0) {
+            apply_all_payment(account);
+        } else {
+            record = find_record_by_id_for_account(account, order->record_id);
+            if (record == NULL || record->fine <= 0.0) {
+                printf("关联罚款记录不存在或已缴清。\n");
+                return ERR_NOT_FOUND;
+            }
+            apply_record_payment(account, record);
         }
-        apply_record_payment(account, record);
     }
     order->status = PAYMENT_PAID;
     order->paid_time = time(NULL);
+    persist_payment_changes();
     printf("支付成功，罚款已更新。\n");
     return ERR_OK;
 }
 
 static int handle_order_interaction(PaymentOrder *order, Account *account)
 {
-    int choice = 0;
     if (order == NULL || account == NULL) {
         return ERR_PARAM;
     }
     while (1) {
+        int previous_status = order->status;
         print_order_detail(order);
+        if (previous_status == PAYMENT_PENDING && order->status == PAYMENT_EXPIRED) {
+            persist_payment_changes();
+        }
         if (order->status != PAYMENT_PENDING) {
             return ERR_OK;
         }
+#ifdef _WIN32
         printf("1. 确认支付\n");
         printf("2. 取消支付\n");
-        printf("3. 刷新剩余时间\n");
         printf("0. 返回\n");
-        choice = input_int("请选择（0-3）：", 0, 3, "输入错误，请输入0-3。");
+        printf("等待输入时会实时刷新剩余时间。\n");
+        while (order->status == PAYMENT_PENDING) {
+            char remaining_text[32];
+            format_remaining_time_text(order, remaining_text, sizeof(remaining_text));
+            printf("\r剩余支付时间：%-12s  请选择（1确认 / 2取消 / 0返回）：", remaining_text);
+            fflush(stdout);
+            if (_kbhit()) {
+                int key = _getch();
+                printf("%c\n", key);
+                if (key == '1') {
+                    return finish_payment_order(order, account);
+                }
+                if (key == '2') {
+                    order->status = PAYMENT_CANCELLED;
+                    persist_payment_changes();
+                    printf("订单已取消，罚款未改变。\n");
+                    return ERR_OK;
+                }
+                if (key == '0') {
+                    return ERR_OK;
+                }
+                printf("输入错误，请输入 1、2 或 0。\n");
+            }
+            Sleep(1000);
+            payment_refresh_order_status(order);
+        }
+        persist_payment_changes();
+        printf("\n订单已过期。\n");
+        print_order_detail(order);
+        return ERR_OK;
+#else
+        int choice = 0;
+        printf("1. 确认支付\n");
+        printf("2. 取消支付\n");
+        printf("0. 返回\n");
+        choice = input_int("请选择（0-2）：", 0, 2, "输入错误，请输入0-2。");
         payment_refresh_order_status(order);
         if (order->status == PAYMENT_EXPIRED) {
+            persist_payment_changes();
             print_order_detail(order);
             return ERR_OK;
         }
@@ -254,15 +403,15 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
             return finish_payment_order(order, account);
         case 2:
             order->status = PAYMENT_CANCELLED;
+            persist_payment_changes();
             printf("订单已取消，罚款未改变。\n");
             return ERR_OK;
-        case 3:
-            break;
         case 0:
             return ERR_OK;
         default:
             break;
         }
+#endif
     }
 }
 
@@ -287,41 +436,72 @@ static int print_payable_records(Account *account)
 {
     int count = 0;
     BorrowRecord *record = NULL;
+    int widths[] = {4, 10, 14, 8, 19, 19, 6, 8};
     char return_time_text[32];
+    char borrow_time_text[32];
+    char fine_text[48];
     if (account == NULL) {
         return 0;
     }
     record = account->borrow_list;
+    update_table_width(&widths[0], "序号");
+    update_table_width(&widths[1], "记录ID");
+    update_table_width(&widths[2], "ISBN");
+    update_table_width(&widths[3], "书名");
+    update_table_width(&widths[4], "借阅时间");
+    update_table_width(&widths[5], "归还时间");
+    update_table_width(&widths[6], "状态");
+    update_table_width(&widths[7], "罚款");
+    while (record != NULL) {
+        if (record->is_returned == 1 && record->fine > 0.0) {
+            count++;
+            format_payment_amount(record->fine, fine_text, sizeof(fine_text));
+            update_table_width(&widths[1], record->id);
+            update_table_width(&widths[2], record->book ? record->book->isbn : "未知");
+            update_table_width(&widths[3], record->book ? record->book->title : "未知");
+            update_table_width(&widths[4], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
+            update_table_width(&widths[5], format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)));
+            update_table_width(&widths[6], "已归还");
+            update_table_width(&widths[7], fine_text);
+        }
+        record = record->next_account;
+    }
+    record = account->borrow_list;
     printf("\n========== 可缴纳罚款记录 ==========\n");
     {
-        const int widths[] = {4, 10, 14, 24, 19, 8};
-        common_table_border(widths, 6, "┌", "┬", "┐");
+        common_table_border(widths, 8, "┌", "┬", "┐");
         printf("│");
         common_table_cell("序号", widths[0]);
         common_table_cell("记录ID", widths[1]);
         common_table_cell("ISBN", widths[2]);
         common_table_cell("书名", widths[3]);
-        common_table_cell("归还时间", widths[4]);
-        common_table_cell("罚款", widths[5]);
+        common_table_cell("借阅时间", widths[4]);
+        common_table_cell("归还时间", widths[5]);
+        common_table_cell("状态", widths[6]);
+        common_table_cell("罚款", widths[7]);
         printf("\n");
-        common_table_border(widths, 6, "├", "┼", "┤");
+        common_table_border(widths, 8, "├", "┼", "┤");
+        count = 0;
         while (record != NULL) {
             if (record->is_returned == 1 && record->fine > 0.0) {
+                char cnt[16];
+                const char *row[8];
                 count++;
-                printf("│");
-                common_table_cell_int(count, widths[0]);
-                common_table_cell(record->id, widths[1]);
-                common_table_cell(record->book ? record->book->isbn : "未知", widths[2]);
-                common_table_cell(record->book ? record->book->title : "未知", widths[3]);
-                common_table_cell(
-                    format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)),
-                    widths[4]);
-                common_table_cell_double(record->fine, widths[5]);
-                printf("\n");
+                format_payment_amount(record->fine, fine_text, sizeof(fine_text));
+                snprintf(cnt, sizeof(cnt), "%d", count);
+                row[0] = cnt;
+                row[1] = record->id;
+                row[2] = record->book ? record->book->isbn : "未知";
+                row[3] = record->book ? record->book->title : "未知";
+                row[4] = format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text));
+                row[5] = format_time_safe(record->return_time, return_time_text, sizeof(return_time_text));
+                row[6] = "已归还";
+                row[7] = fine_text;
+                common_table_row_wrapped(8, row, widths);
             }
             record = record->next_account;
         }
-        common_table_border(widths, 6, "└", "┴", "┘");
+        common_table_border(widths, 8, "└", "┴", "┘");
     }
     if (count == 0) {
         printf("暂无需要缴纳的已归还罚款。\n");
@@ -403,44 +583,152 @@ static int pay_all_fines(Account *account)
     return handle_order_interaction(order, account);
 }
 
+/* 双向链表尾结点（最早插入的订单，订单号通常最小） */
+static PaymentOrder *payment_order_list_tail(PaymentOrder *head)
+{
+    PaymentOrder *p = head;
+    if (p == NULL) {
+        return NULL;
+    }
+    while (p->next != NULL) {
+        p = p->next;
+    }
+    return p;
+}
+
+static int print_payment_order_table(Account *filter_account, int *status_changed)
+{
+    PaymentOrder *order;
+    int count = 0;
+    int widths[] = {4, 8, 6, 6, 8, 8, 6, 8, 8, 19, 19, 19, 8};
+    const char *headers[] = {
+        "序号", "订单号", "用户名", "账户ID", "支付范围", "关联记录", "金额",
+        "支付方式", "状态", "创建时间", "过期时间", "支付时间", "剩余时间"
+    };
+    int i;
+    for (i = 0; i < 13; i++) {
+        update_table_width(&widths[i], headers[i]);
+    }
+    order = payment_order_list_tail(payment_order_head);
+    while (order != NULL) {
+        int previous_status = order->status;
+        int matched = (filter_account == NULL || common_str_equal_trimmed(order->account_id, filter_account->id));
+        payment_refresh_order_status(order);
+        if (previous_status == PAYMENT_PENDING && order->status == PAYMENT_EXPIRED) {
+            if (status_changed != NULL) {
+                *status_changed = 1;
+            }
+        }
+        if (matched) {
+            char index_text[32];
+            char amount_text[48];
+            char create_text[32];
+            char expire_text[32];
+            char paid_text[32];
+            char remaining_text[32];
+            count++;
+            snprintf(index_text, sizeof(index_text), "%d", count);
+            format_payment_amount(order->amount, amount_text, sizeof(amount_text));
+            format_time_safe(order->create_time, create_text, sizeof(create_text));
+            format_time_safe(order->expire_time, expire_text, sizeof(expire_text));
+            format_time_safe(order->paid_time, paid_text, sizeof(paid_text));
+            format_remaining_time_text(order, remaining_text, sizeof(remaining_text));
+            update_table_width(&widths[0], index_text);
+            update_table_width(&widths[1], order->order_id);
+            update_table_width(&widths[2], order->username);
+            update_table_width(&widths[3], order->account_id);
+            update_table_width(&widths[4], payment_scope_text(order->record_id));
+            update_table_width(&widths[5], order->record_id);
+            update_table_width(&widths[6], amount_text);
+            update_table_width(&widths[7], order->method);
+            update_table_width(&widths[8], payment_status_text(order->status));
+            update_table_width(&widths[9], create_text);
+            update_table_width(&widths[10], expire_text);
+            update_table_width(&widths[11], paid_text);
+            update_table_width(&widths[12], remaining_text);
+        }
+        order = order->prev;
+    }
+    if (count <= 0) {
+        return 0;
+    }
+    printf("\n========== 支付订单列表 ==========\n");
+    common_table_border(widths, 13, "┌", "┬", "┐");
+    common_table_row_wrapped(13, headers, widths);
+    common_table_border(widths, 13, "├", "┼", "┤");
+    order = payment_order_list_tail(payment_order_head);
+    count = 0;
+    while (order != NULL) {
+        int matched = (filter_account == NULL || common_str_equal_trimmed(order->account_id, filter_account->id));
+        payment_refresh_order_status(order);
+        if (matched) {
+            char amount_text[48];
+            char create_text[32];
+            char expire_text[32];
+            char paid_text[32];
+            char remaining_text[32];
+            char index_text[32];
+            const char *row[13];
+            count++;
+            format_payment_amount(order->amount, amount_text, sizeof(amount_text));
+            format_time_safe(order->create_time, create_text, sizeof(create_text));
+            format_time_safe(order->expire_time, expire_text, sizeof(expire_text));
+            format_time_safe(order->paid_time, paid_text, sizeof(paid_text));
+            format_remaining_time_text(order, remaining_text, sizeof(remaining_text));
+            snprintf(index_text, sizeof(index_text), "%d", count);
+            row[0] = index_text;
+            row[1] = order->order_id;
+            row[2] = order->username;
+            row[3] = order->account_id;
+            row[4] = payment_scope_text(order->record_id);
+            row[5] = order->record_id;
+            row[6] = amount_text;
+            row[7] = order->method;
+            row[8] = payment_status_text(order->status);
+            row[9] = create_text;
+            row[10] = expire_text;
+            row[11] = paid_text;
+            row[12] = remaining_text;
+            common_table_row_wrapped(13, row, widths);
+        }
+        order = order->prev;
+    }
+    common_table_border(widths, 13, "└", "┴", "┘");
+    return count;
+}
+
 int list_my_payment_orders(void)
 {
     Account *account = account_get_current_user();
-    PaymentOrder *order = payment_order_head;
-    int count = 0;
+    int status_changed = 0;
+    int count;
     if (account == NULL) {
-        printf("请先登录。\n");
+        common_print_warning("请先登录后再查看支付订单。");
         return ERR_NOT_LOGIN;
     }
-    while (order != NULL) {
-        payment_refresh_order_status(order);
-        if (strcmp(order->account_id, account->id) == 0) {
-            count++;
-            print_order_detail(order);
-        }
-        order = order->next;
-    }
+    count = print_payment_order_table(account, &status_changed);
     if (count == 0) {
         printf("暂无支付订单。\n");
     } else {
         printf("共 %d 条支付订单。\n", count);
+    }
+    if (status_changed) {
+        persist_payment_changes();
     }
     return ERR_OK;
 }
 
 int list_all_payment_orders(void)
 {
-    PaymentOrder *order = payment_order_head;
-    int count = 0;
-    while (order != NULL) {
-        count++;
-        print_order_detail(order);
-        order = order->next;
-    }
+    int status_changed = 0;
+    int count = print_payment_order_table(NULL, &status_changed);
     if (count == 0) {
         printf("暂无支付订单。\n");
     } else {
         printf("共 %d 条支付订单。\n", count);
+    }
+    if (status_changed) {
+        persist_payment_changes();
     }
     return ERR_OK;
 }
@@ -449,22 +737,26 @@ int payment_menu(void)
 {
     Account *account = account_get_current_user();
     if (account == NULL) {
-        printf("请先登录。\n");
+        common_print_error("请先登录账户后再处理罚款支付。");
         return ERR_NOT_LOGIN;
     }
     while (1) {
+        char account_summary[128];
         common_print_title("罚款支付");
-        printf("%s║%s  当前账户：%-12s ID：%-10s 欠款：%8.2f 元  %s║%s\n",
-               common_color_title(), common_color_reset(),
-               account->use_name, account->id, account_payable_fine(account),
-               common_color_title(), common_color_reset());
-        printf("%s╠════════════════════════════════════════════════╣%s\n", common_color_title(), common_color_reset());
+        snprintf(account_summary, sizeof(account_summary),
+                 "当前账户：%s  ID：%s  欠款：%.2f 元",
+                 account->username, account->id, account_payable_fine(account));
+        printf("%s║%s  ", common_color_title(), common_color_reset());
+        common_print_field(account_summary, 70);
+        printf("  %s║%s\n", common_color_title(), common_color_reset());
+        common_print_menu_separator();
         common_print_menu_item(1, "查看可缴纳罚款记录");
         common_print_menu_item(2, "按单条记录支付");
         common_print_menu_item(3, "缴清全部欠款");
         common_print_menu_item(4, "查看我的支付订单");
         common_print_menu_exit("返回借阅功能");
         common_print_menu_end();
+        common_print_menu_tip("欠款以黄条上方汇总为准；大单支付前请再次确认金额与记录。[0]=返回借阅菜单");
         switch (input_int("请选择（0-4）：", 0, 4, "输入错误，请输入0-4。")) {
         case 1:
             print_payable_records(account);

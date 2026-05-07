@@ -19,7 +19,7 @@ typedef struct book {
 	BookCategory category; //图书分类（枚举）
 	int total;             //总的图书的存量
 	int borrowed;          //现在所借出的数量
-	int borrowe_count;     //所借出的总次数
+	int borrow_count;     //所借出的总次数
 	struct book* prev;       // 全局双向链表前驱指针（book_head）
 	struct book* next;       // 全局双向链表后继指针（book_head），保持插入/遍历顺序
 	struct book* next_hash; // 哈希桶内冲突链，仅用于按 ISBN 快速查找
@@ -28,13 +28,13 @@ typedef struct book {
 } Book;
 typedef struct account {
 	int borrow_limit;       //借阅的限制次数
-	int borrow_count;       //借阅的次数
-	char use_name[30];      //用户名
+	int total_borrow_count;       //借阅的次数
+	char username[30];      //用户名
 	char password[50];      //密码
 	char id[30];             //自动分配的唯一的编号
     double fine;            //所累计的总的罚款数额
     int role;               //所用账号的权限级别（0表示普通读者，1表示管理员）
-    int borrow_num;         //所借图书的次数
+    int current_borrow_count;         //所借图书的次数
 	struct account* prev;        // 全局双向链表前驱指针 account_head
 	struct account* next;        // 全局双向链表后继指针 account_head
 	struct account* next_hash;   // 按用户名查找的哈希桶链

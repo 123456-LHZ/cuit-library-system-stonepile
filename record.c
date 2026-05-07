@@ -2,12 +2,14 @@
 #include "globals.h"
 #include "errcodes.h"
 #include "list_utils.h"
+#include "common.h"
 #include <stdio.h>
 #include <time.h>
 #include <string.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <math.h>
+void overdue_array_sort_by_fine_desc(void);
 static void quickSort(OverdueItem *a, int left, int right)
 {
     if (left >= right)
@@ -121,10 +123,17 @@ static void rollback_borrow_stats(BorrowRecord* record){
     if(record==NULL||record->book==NULL||record->account==NULL){
         return;
     }
-    record->account->borrow_num--;
-    record->account->borrow_count--;
+    record->account->current_borrow_count--;
+    record->account->total_borrow_count--;
     record->book->borrowed--;
-    record->book->borrowe_count--;
+    record->book->borrow_count--;
+}
+
+static int borrow_record_id_match(const void *node, const void *key)
+{
+    const BorrowRecord *record = (const BorrowRecord *)node;
+    const char *record_id = (const char *)key;
+    return record != NULL && record_id != NULL && common_str_equal_trimmed(record->id, record_id);
 }
 
 /* 查找读者对某本书的未归还记录 */
@@ -136,13 +145,27 @@ BorrowRecord* find_borrow_record(Book* book,Account* account){
     p = account->borrow_list;
     while(p!=NULL){
         if(p->book!=NULL &&
-           strcmp(p->book->isbn,book->isbn)==0 &&
+           (p->book == book || strcmp(p->book->isbn,book->isbn)==0) &&
            p->is_returned==0){
             return p;
         }
         p = p->next_account;
     }
     return NULL;
+}
+
+BorrowRecord* find_borrow_record_by_id(const char *record_id)
+{
+    if (record_id == NULL || record_id[0] == '\0') {
+        return NULL;
+    }
+    return (BorrowRecord *)common_hash_find_node(
+        (void **)borrow_buckets,
+        HASH_BUCKET_COUNT,
+        record_id,
+        offsetof(BorrowRecord, next_hash),
+        borrow_record_id_match
+    );
 }
 
 /* 把时间格式化成可读字符串 */
@@ -173,18 +196,18 @@ int finalize_return_record(BorrowRecord* record,time_t return_time,double fine){
         return ERR_PARAM;
     }
     if(record->is_returned!=0){
-        printf("该借阅记录已归还\n");
+        common_print_warning("该借阅记录已归还，无需重复办理。");
         return ERR_DUPLICATE;
     }
-    if(record->account->borrow_num<=0||record->book->borrowed<=0){
-        printf("借阅数据状态异常，无法完成归还\n");
+    if(record->account->current_borrow_count<=0||record->book->borrowed<=0){
+        common_print_error("借阅数据状态异常，无法完成归还，请联系管理员检查数据。");
         return ERR_PARAM;
     }
     record->is_returned = 1;
     record->return_time = return_time;
     record->fine = fine;
     record->account->fine += fine;
-    record->account->borrow_num--;
+    record->account->current_borrow_count--;
     record->book->borrowed--;
     return ERR_OK;
 }
@@ -196,11 +219,11 @@ int create_borrow_record(BorrowRecord* record){
         return ERR_PARAM;
     }
     if(record->book->borrowed>=record->book->total){
-        printf("图书库存不足\n");
+        common_print_error("该书在架可借册数不足，暂时无法借阅。");
         return ERR_BOOK_NOT_ENOUGH;
     }
-    if(record->account->borrow_num>=record->account->borrow_limit){
-        printf("当前借阅数量已达上限\n");
+    if(record->account->current_borrow_count>=record->account->borrow_limit){
+        common_print_warning("当前账户借阅已达上限，请先归还或在账户管理中调整限额。");
         return ERR_BORROW_LIMIT_REACHED;
     }
     borrow_record_count++;
@@ -209,10 +232,10 @@ int create_borrow_record(BorrowRecord* record){
     record->return_time = 0;
     record->is_returned = 0;
     record->fine = 0.0;
-    record->account->borrow_num++;
-    record->account->borrow_count++;
+    record->account->current_borrow_count++;
+    record->account->total_borrow_count++;
     record->book->borrowed++;
-    record->book->borrowe_count++;
+    record->book->borrow_count++;
 
     ret = insert_borrow_record_to_list(record);
     if(ret!=ERR_OK){
@@ -253,6 +276,9 @@ void overdue_array_init(void)
 {
     g_overdue_capacity = 16;
     g_overdue_array = (OverdueItem *)malloc(g_overdue_capacity * sizeof(OverdueItem));
+    if (g_overdue_array == NULL) {
+        g_overdue_capacity = 0;
+    }
     g_overdue_count = 0;
 }
 int overdue_array_add(BorrowRecord* record,double overdue_days,double fine){
@@ -323,4 +349,12 @@ void overdue_array_sort_by_fine_desc(void)
     if (g_overdue_array == NULL || g_overdue_count <= 1)
         return;
     quickSort(g_overdue_array, 0, g_overdue_count - 1);
+}
+
+void overdue_array_free(void)
+{
+    free(g_overdue_array);
+    g_overdue_array = NULL;
+    g_overdue_count = 0;
+    g_overdue_capacity = 0;
 }

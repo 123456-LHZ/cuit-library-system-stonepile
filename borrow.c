@@ -1,4 +1,4 @@
-#include "read.h"
+#include "borrow.h"
 #include "data.h"
 #include "errcodes.h"
 #include "book.h"
@@ -11,11 +11,27 @@
 #include <stdlib.h>
 #include <math.h>
 #include "common.h"
-
 /* 辅助：状态转字符串 */
 static const char *status_to_string(int is_returned)
 {
     return is_returned ? "已归还" : "未归还";
+}
+/* 计算借阅记录的罚款金额 */
+static double borrow_record_display_fine(const BorrowRecord *record)
+{
+    double fine;
+    if (record == NULL) {
+        return 0.0;
+    }
+    fine = record->fine;
+    if (record->is_returned == 0) {
+        time_t now = time(NULL);
+        double overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
+        if (overdue_sec > 0) {
+            fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
+        }
+    }
+    return fine;
 }
 
 static void print_stat_row_text(const char *name, const char *value, const char *unit)
@@ -63,7 +79,7 @@ int borrow_book(const char *isbn){
         printf("图书库存不足\n");
         return ERR_BOOK_NOT_ENOUGH;
     }
-    if(current_user->borrow_num>=current_user->borrow_limit){
+    if(current_user->current_borrow_count>=current_user->borrow_limit){
         printf("当前借阅数量达到限制\n");
         return ERR_BORROW_LIMIT_REACHED;
     }
@@ -155,9 +171,33 @@ int list_my_borrow_records(){
         printf("暂无借阅记录\n");
         return ERR_OK;
     }
+    int widths[] = {4, 4, 4, 19, 19, 6, 8};
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "ISBN");
+    common_update_table_width(&widths[2], "书名");
+    common_update_table_width(&widths[3], "借阅时间");
+    common_update_table_width(&widths[4], "归还时间");
+    common_update_table_width(&widths[5], "状态");
+    common_update_table_width(&widths[6], "罚款金额");
+    while (record != NULL) {
+        char borrow_time_text[32];
+        char return_time_text[32];
+        const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
+        const char *title = (record->book != NULL) ? record->book->title : "（未知）";
+        count++;
+        common_update_table_width_int(&widths[0], count);
+        common_update_table_width(&widths[1], isbn);
+        common_update_table_width(&widths[2], title);
+        common_update_table_width(&widths[3], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
+        common_update_table_width(&widths[4], record->is_returned ? format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)) : "-");
+        common_update_table_width(&widths[5], status_to_string(record->is_returned));
+        common_update_table_width_double(&widths[6], borrow_record_display_fine(record));
+        record = record->next_account;
+    }
+    record = current_user->borrow_list;
+    count = 0;
     printf("================== 我的借阅记录 ==================\n");
     {
-        const int widths[] = {4, 16, 24, 19, 19, 6, 8};
         common_table_border(widths, 7, "┌", "┬", "┐");
         printf("│");
         common_table_cell("序号", widths[0]);
@@ -175,14 +215,7 @@ int list_my_borrow_records(){
             char return_time_text[32];
             const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
             const char *title = (record->book != NULL) ? record->book->title : "（未知）";
-            double fine = record->fine;
-            if(record->is_returned==0){
-                time_t now = time(NULL);
-                double overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
-                if(overdue_sec>0){
-                    fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-                }
-            }
+            double fine = borrow_record_display_fine(record);
             printf("│");
             common_table_cell_int(count, widths[0]);
             common_table_cell(isbn, widths[1]);
@@ -218,9 +251,33 @@ int list_borrow_records_by_reader(const char *username)
         printf("用户 %s 暂无借阅记录\n", username);
         return ERR_OK;
     }
+    int widths[] = {4, 4, 4, 19, 19, 6, 8};
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "ISBN");
+    common_update_table_width(&widths[2], "书名");
+    common_update_table_width(&widths[3], "借阅时间");
+    common_update_table_width(&widths[4], "归还时间");
+    common_update_table_width(&widths[5], "状态");
+    common_update_table_width(&widths[6], "罚款金额");
+    while (record != NULL) {
+        char borrow_time_text[32];
+        char return_time_text[32];
+        const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
+        const char *title = (record->book != NULL) ? record->book->title : "（未知）";
+        count++;
+        common_update_table_width_int(&widths[0], count);
+        common_update_table_width(&widths[1], isbn);
+        common_update_table_width(&widths[2], title);
+        common_update_table_width(&widths[3], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
+        common_update_table_width(&widths[4], record->is_returned ? format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)) : "-");
+        common_update_table_width(&widths[5], status_to_string(record->is_returned));
+        common_update_table_width_double(&widths[6], borrow_record_display_fine(record));
+        record = record->next_account;
+    }
+    record = account->borrow_list;
+    count = 0;
     printf("================== %s 的借阅记录 ==================\n", username);
     {
-        const int widths[] = {4, 16, 24, 19, 19, 6, 8};
         common_table_border(widths, 7, "┌", "┬", "┐");
         printf("│");
         common_table_cell("序号", widths[0]);
@@ -238,14 +295,7 @@ int list_borrow_records_by_reader(const char *username)
             char return_time_text[32];
             const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
             const char *title = (record->book != NULL) ? record->book->title : "（未知）";
-            double fine = record->fine;
-            if(record->is_returned==0){
-                time_t now = time(NULL);
-                double overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
-                if(overdue_sec>0){
-                    fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-                }
-            }
+            double fine = borrow_record_display_fine(record);
             printf("│");
             common_table_cell_int(count, widths[0]);
             common_table_cell(isbn, widths[1]);
@@ -271,9 +321,36 @@ int list_all_borrow_records(void){
         return ERR_OK;
     }
     int count=0;
+    int widths[] = {4, 6, 4, 4, 19, 19, 6, 8};
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "用户名");
+    common_update_table_width(&widths[2], "ISBN");
+    common_update_table_width(&widths[3], "书名");
+    common_update_table_width(&widths[4], "借阅时间");
+    common_update_table_width(&widths[5], "归还时间");
+    common_update_table_width(&widths[6], "状态");
+    common_update_table_width(&widths[7], "罚款金额");
+    while (record != NULL) {
+        char borrow_time_text[32];
+        char return_time_text[32];
+        const char *reader = (record->account != NULL) ? record->account->username : "（未知）";
+        const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
+        const char *title = (record->book != NULL) ? record->book->title : "（未知）";
+        count++;
+        common_update_table_width_int(&widths[0], count);
+        common_update_table_width(&widths[1], reader);
+        common_update_table_width(&widths[2], isbn);
+        common_update_table_width(&widths[3], title);
+        common_update_table_width(&widths[4], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
+        common_update_table_width(&widths[5], record->is_returned ? format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)) : "-");
+        common_update_table_width(&widths[6], status_to_string(record->is_returned));
+        common_update_table_width_double(&widths[7], borrow_record_display_fine(record));
+        record = record->next;
+    }
+    record = borrow_record_head;
+    count = 0;
     printf("================== 全部借阅记录 ==================\n");
     {
-        const int widths[] = {4, 14, 16, 24, 19, 19, 6, 8};
         common_table_border(widths, 8, "┌", "┬", "┐");
         printf("│");
         common_table_cell("序号", widths[0]);
@@ -290,17 +367,10 @@ int list_all_borrow_records(void){
             count++;
             char borrow_time_text[32];
             char return_time_text[32];
-            const char *reader = (record->account != NULL) ? record->account->use_name : "（未知）";
+            const char *reader = (record->account != NULL) ? record->account->username : "（未知）";
             const char *isbn = (record->book != NULL) ? record->book->isbn : "（未知）";
             const char *title = (record->book != NULL) ? record->book->title : "（未知）";
-            double fine = record->fine;
-            if(record->is_returned==0){
-                time_t now = time(NULL);
-                double overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
-                if(overdue_sec>0){
-                    fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-                }
-            }
+            double fine = borrow_record_display_fine(record);
             printf("│");
             common_table_cell_int(count, widths[0]);
             common_table_cell(reader, widths[1]);
@@ -335,9 +405,30 @@ int list_borrow_records_by_book(const char *isbn){
         printf("该图书暂无借阅记录\n");
         return ERR_OK;
     }
+    int widths[] = {4, 6, 19, 19, 6, 8};
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "用户名");
+    common_update_table_width(&widths[2], "借阅时间");
+    common_update_table_width(&widths[3], "归还时间");
+    common_update_table_width(&widths[4], "状态");
+    common_update_table_width(&widths[5], "罚款金额");
+    while (record != NULL) {
+        char borrow_time_text[32];
+        char return_time_text[32];
+        const char *reader = (record->account != NULL) ? record->account->username : "（未知）";
+        count++;
+        common_update_table_width_int(&widths[0], count);
+        common_update_table_width(&widths[1], reader);
+        common_update_table_width(&widths[2], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
+        common_update_table_width(&widths[3], record->is_returned ? format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)) : "-");
+        common_update_table_width(&widths[4], status_to_string(record->is_returned));
+        common_update_table_width_double(&widths[5], borrow_record_display_fine(record));
+        record = record->next_book;
+    }
+    record = book->borrow_list;
+    count = 0;
     printf("================== %s 的借阅记录 ==================\n", book->title);
     {
-        const int widths[] = {4, 14, 19, 19, 6, 8};
         common_table_border(widths, 6, "┌", "┬", "┐");
         printf("│");
         common_table_cell("序号", widths[0]);
@@ -352,15 +443,8 @@ int list_borrow_records_by_book(const char *isbn){
             count++;
             char borrow_time_text[32];
             char return_time_text[32];
-            const char *reader = (record->account != NULL) ? record->account->use_name : "（未知）";
-            double fine = record->fine;
-            if(record->is_returned==0){
-                time_t now = time(NULL);
-                double overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
-                if(overdue_sec>0){
-                    fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-                }
-            }
+            const char *reader = (record->account != NULL) ? record->account->username : "（未知）";
+            double fine = borrow_record_display_fine(record);
             printf("│");
             common_table_cell_int(count, widths[0]);
             common_table_cell(reader, widths[1]);
@@ -389,7 +473,22 @@ int list_overdue_records(void)
     }
     printf("================== 逾期罚款排行 ==================\n");
     {
-        const int widths[] = {4, 14, 18, 8, 8};
+        int widths[] = {4, 4, 4, 8, 8};
+        common_update_table_width(&widths[0], "排名");
+        common_update_table_width(&widths[1], "读者");
+        common_update_table_width(&widths[2], "图书");
+        common_update_table_width(&widths[3], "逾期天数");
+        common_update_table_width(&widths[4], "罚款");
+        for (int i = 0; i < g_overdue_count; i++) {
+            BorrowRecord *r = g_overdue_array[i].record;
+            char days_text[32];
+            snprintf(days_text, sizeof(days_text), "%.0f", g_overdue_array[i].overdue_days);
+            common_update_table_width_int(&widths[0], i + 1);
+            common_update_table_width(&widths[1], r->account ? r->account->username : "(未知)");
+            common_update_table_width(&widths[2], r->book ? r->book->title : "(未知)");
+            common_update_table_width(&widths[3], days_text);
+            common_update_table_width_double(&widths[4], g_overdue_array[i].fine);
+        }
         common_table_border(widths, 5, "┌", "┬", "┐");
         printf("│");
         common_table_cell("排名", widths[0]);
@@ -405,7 +504,7 @@ int list_overdue_records(void)
             snprintf(days_text, sizeof(days_text), "%.0f", g_overdue_array[i].overdue_days);
             printf("│");
             common_table_cell_int(i + 1, widths[0]);
-            common_table_cell(r->account ? r->account->use_name : "(未知)", widths[1]);
+            common_table_cell(r->account ? r->account->username : "(未知)", widths[1]);
             common_table_cell(r->book ? r->book->title : "(未知)", widths[2]);
             common_table_cell(days_text, widths[3]);
             common_table_cell_double(g_overdue_array[i].fine, widths[4]);
@@ -439,7 +538,7 @@ int admin_borrow_stats(void)
     // 2. 统计读者信息
     Account *a = account_head;
     while (a != NULL) {
-        current_borrowed += a->borrow_num;     // 读者当前在借数量之和
+        current_borrowed += a->current_borrow_count;     // 读者当前在借数量之和
         total_fines += a->fine;               // 读者账户中已记录的罚款
         if (a->role == 0) total_readers++;     // 只统计普通读者
         a = a->next;
@@ -518,10 +617,64 @@ int admin_borrow_stats(void)
 
     return ERR_OK;
 }
-int admin_borrow_menu(void){
-    while(1){
-        char isbn[30];
-        char username[30];
+static void borrow_admin_handle_choice(int choice)
+{
+    char isbn[30];
+    char username[30];
+    switch (choice) {
+    case 1:
+        admin_borrow_stats();
+        common_wait_for_continue(NULL);
+        break;
+    case 2:
+        list_overdue_records();
+        common_wait_for_continue(NULL);
+        break;
+    case 3:
+        list_all_borrow_records();
+        common_wait_for_continue(NULL);
+        break;
+    case 4:
+        if (input_string_ex("请输入你要查看的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
+            || isbn[0] == '\0') {
+            printf("已取消按图书查看借阅记录。\n");
+            common_wait_for_continue(NULL);
+            break;
+        }
+        list_borrow_records_by_book(isbn);
+        common_wait_for_continue(NULL);
+        break;
+    case 5:
+        if (input_string_ex("请输入你要查看的用户的用户名（直接回车可取消）：", username, sizeof(username), 1, "读取输入失败。") <= 0
+            || username[0] == '\0') {
+            printf("已取消按用户查看借阅记录。\n");
+            common_wait_for_continue(NULL);
+            break;
+        }
+        list_borrow_records_by_reader(username);
+        common_wait_for_continue(NULL);
+        break;
+    case 6:
+        list_all_payment_orders();
+        common_wait_for_continue(NULL);
+        break;
+    default:
+        printf("输入错误，请重新输入。\n");
+        common_wait_for_continue(NULL);
+        break;
+    }
+}
+
+int admin_borrow_menu(void)
+{
+    Account *user = account_get_current_user();
+    if (check_account_status(user, 1) != ERR_OK) {
+        common_print_error("需要管理员权限，请先以管理员登录后再使用借阅管理。");
+        common_wait_for_continue(NULL);
+        return ERR_PERMISSION;
+    }
+
+    while (1) {
         common_print_title("管理员借阅管理");
         common_print_menu_item(1, "查看借阅统计报表");
         common_print_menu_item(2, "查看逾期未还排行");
@@ -531,49 +684,13 @@ int admin_borrow_menu(void){
         common_print_menu_item(6, "查看全部支付订单");
         common_print_menu_exit("退出管理员借阅管理");
         common_print_menu_end();
-        switch(input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。")){
-            case 1:
-                admin_borrow_stats();
-                common_wait_for_continue(NULL);
-                break;
-            case 2:
-                list_overdue_records();
-                common_wait_for_continue(NULL);
-                break;
-            case 3:
-                list_all_borrow_records();
-                common_wait_for_continue(NULL);
-                break;
-            case 4:
-                if (input_string_ex("请输入你要查看的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
-                    || isbn[0] == '\0') {
-                    printf("已取消按图书查看借阅记录。\n");
-                    common_wait_for_continue(NULL);
-                    break;
-                }
-                list_borrow_records_by_book(isbn);
-                common_wait_for_continue(NULL);
-                break;
-            case 5:
-                if (input_string_ex("请输入你要查看的用户的用户名（直接回车可取消）：", username, sizeof(username), 1, "读取输入失败。") <= 0
-                    || username[0] == '\0') {
-                    printf("已取消按用户查看借阅记录。\n");
-                    common_wait_for_continue(NULL);
-                    break;
-                }
-                list_borrow_records_by_reader(username);
-                common_wait_for_continue(NULL);
-                break;
-            case 6:
-                list_all_payment_orders();
-                common_wait_for_continue(NULL);
-                break;
-            case 0:
-                printf("退出管理员借阅管理系统\n");
-                return ERR_OK;
-            default:
-                break;
+        common_print_menu_tip("面向管理员的统计与全量记录；按书/按用户查询时请准备 ISBN 或用户名。[0]=退出");
+        int c = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
+        if (c == 0) {
+            printf("退出管理员借阅管理系统\n");
+            return ERR_OK;
         }
+        borrow_admin_handle_choice(c);
     }
 }
 //借阅管理系统菜单
@@ -586,11 +703,12 @@ void borrow_menu(void){
         common_print_menu_item(2, "归还图书");
         common_print_menu_item(3, "查看我的借阅记录");
         common_print_menu_item(4, "按关键字搜索图书");
-        common_print_menu_item(5, "缴纳罚款");
-        common_print_menu_item(6, "查看支付订单");
-        common_print_menu_item(7, "进入管理员操作系统");
+        common_print_menu_item(5, "浏览全部图书目录");
+        common_print_menu_item(6, "缴纳罚款");
+        common_print_menu_item(7, "查看支付订单");
         common_print_menu_exit("退出借阅功能");
         common_print_menu_end();
+        common_print_menu_tip("借/还书、罚款、订单需登录；搜索与书目浏览为读者视图（绿=可借，红=暂无）。[0]=返回主菜单");
         switch(input_int("请选择你要进行的操作（0-7）：", 0, 7, "输入错误，请输入0-7。")){
             case 1:
                 if (input_string_ex("请输入你要借阅的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
@@ -624,29 +742,22 @@ void borrow_menu(void){
                     common_wait_for_continue(NULL);
                     break;
                 }
-                (void)search_book_by_keyword(keyword);
+                (void)search_book_by_keyword(keyword, 0);
                 common_wait_for_continue(NULL);
                 break;
             }
             case 5:
-                payment_menu();
+                list_books(0);
                 common_wait_for_continue(NULL);
                 break;
             case 6:
+                payment_menu();
+                common_wait_for_continue(NULL);
+                break;
+            case 7:
                 list_my_payment_orders();
                 common_wait_for_continue(NULL);
                 break;
-            case 7: {
-                Account *user = account_get_current_user();
-                int ret = check_account_status(user, 1);
-                if (ret != ERR_OK) {
-                    common_print_error("需要管理员权限，请先以管理员登录。");
-                    common_wait_for_continue(NULL);
-                    break;
-                }
-                admin_borrow_menu();
-                break;
-            }
             case 0:
                 printf("退出借阅管理系统\n");
                 return;

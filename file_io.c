@@ -5,6 +5,7 @@
 #include "record.h"
 #include "payment.h"
 #include "list_utils.h"
+#include "common.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -139,8 +140,8 @@ static int parse_record_line_fallback(
     time_t *return_time_out,
     int *is_returned_out)
 {
-    long long borrow_time_raw = 0;
-    long long return_time_raw = 0;
+    intmax_t borrow_time_raw = 0;
+    intmax_t return_time_raw = 0;
     int matched = 0;
     int is_returned = 0;
     double ignored_fine = 0.0;
@@ -152,7 +153,7 @@ static int parse_record_line_fallback(
 
     matched = sscanf(
         line,
-        " %29s %29s %29s %I64d %I64d %d %lf",
+        " %29s %29s %29s %" SCNdMAX " %" SCNdMAX " %d %lf",
         id_buf,
         account_id_buf,
         book_isbn_buf,
@@ -170,6 +171,9 @@ static int parse_record_line_fallback(
     *borrow_time_out = (time_t)borrow_time_raw;
     *return_time_out = (time_t)return_time_raw;
     *is_returned_out = is_returned;
+    common_trim_inplace(id_buf);
+    common_trim_inplace(account_id_buf);
+    common_trim_inplace(book_isbn_buf);
     return 1;
 }
 /* 按借阅时长计算罚款：超出免罚天数后按天向上取整计费。 */
@@ -201,7 +205,7 @@ static void load_account_data(void){
     int max_loaded_id = 0;
     int loaded_count = 0;
     while (fgets(line, sizeof(line), fp) != NULL) {
-        const size_t username_field_width = sizeof(((Account *)0)->use_name);
+        const size_t username_field_width = sizeof(((Account *)0)->username);
         const size_t password_field_width = sizeof(((Account *)0)->password);
         const size_t id_field_width = sizeof(((Account *)0)->id);
         const size_t account_text_prefix_width = username_field_width + password_field_width;
@@ -212,27 +216,27 @@ static void load_account_data(void){
         }
         memset(acc, 0, sizeof(Account));
         /* 账户文件前两段为固定宽度用户名和密码。 */
-        copy_fixed_field(acc->use_name, sizeof(acc->use_name), line, username_field_width);
+        copy_fixed_field(acc->username, sizeof(acc->username), line, username_field_width);
         copy_fixed_field(acc->password, sizeof(acc->password), line + username_field_width, password_field_width);
-        if (acc->use_name[0] == '\0') {
+        if (acc->username[0] == '\0') {
             free(acc);
             continue;
         }
         acc->borrow_limit = 10;
-        acc->borrow_count = 0;
+        acc->total_borrow_count = 0;
         acc->fine = 0.0;
         acc->role = 0;
-        acc->borrow_num = 0;
+        acc->current_borrow_count = 0;
         /* 兼容旧记录：优先读取空格分隔的扩展字段，失败时退回固定宽度 ID。 */
             int borrow_limit = 0;
-            int borrow_count = 0;
+            int total_borrow_count = 0;
             double fine = 0.0;
             int role = 0;
-            int borrow_num = 0;
+            int current_borrow_count = 0;
             int id_value = 0;
             int matched = 0;
             const char *tail = (strlen(line) > account_text_prefix_width) ? (line + account_text_prefix_width) : "";
-            matched = sscanf(tail, " %29s %d %d %lf %d %d", acc->id, &borrow_limit, &borrow_count, &fine, &role, &borrow_num);
+            matched = sscanf(tail, " %29s %d %d %lf %d %d", acc->id, &borrow_limit, &total_borrow_count, &fine, &role, &current_borrow_count);
             if (matched >= 1) {
                 id_value = atoi(acc->id);
                 if (id_value > max_loaded_id) {
@@ -248,17 +252,17 @@ static void load_account_data(void){
             }
             if (matched == 6) {
                 acc->borrow_limit = borrow_limit;
-                acc->borrow_count = borrow_count;
+                acc->total_borrow_count = total_borrow_count;
                 acc->fine = fine;
                 acc->role = role;
-                acc->borrow_num = borrow_num;
+                acc->current_borrow_count = current_borrow_count;
             }
         if (acc->id[0] == '\0') {
             free(acc);
             continue;
         }
         if (!common_dlist_push_front((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next)) ||
-            !common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, acc->use_name, acc,
+            !common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, acc->username, acc,
                                     offsetof(Account, prev_hash), offsetof(Account, next_hash))) {
             (void)common_slist_remove_node((void **)&account_head, acc, offsetof(Account, prev), offsetof(Account, next));
             free(acc);
@@ -323,7 +327,7 @@ static void load_book_data(void){
         }
         book->total = 0;
         book->borrowed = 0;
-        book->borrowe_count = 0;
+        book->borrow_count = 0;
         char total_str[7] = {0};
         copy_fixed_field(total_str, sizeof(total_str), line + total_offset, total_field_width);
         if (!parse_int_field(total_str, &book->total)) {
@@ -338,7 +342,7 @@ static void load_book_data(void){
         }
         char borrow_count_str[7] = {0};
         copy_fixed_field(borrow_count_str, sizeof(borrow_count_str), line + borrow_count_offset, borrow_count_field_width);
-        if (!parse_int_field(borrow_count_str, &book->borrowe_count)) {
+        if (!parse_int_field(borrow_count_str, &book->borrow_count)) {
             free(book);
             continue;
         }
@@ -380,15 +384,15 @@ static void load_record_data(void)
     Account *acc_iter = account_head;
     while (acc_iter != NULL) {
         acc_iter->fine = 0.0;
-        acc_iter->borrow_count = 0;
-        acc_iter->borrow_num = 0;
+        acc_iter->total_borrow_count = 0;
+        acc_iter->current_borrow_count = 0;
         acc_iter->borrow_list = NULL;
         acc_iter = acc_iter->next;
     }
     Book *book_iter = book_head;
     while (book_iter != NULL) {
         book_iter->borrowed = 0;
-        book_iter->borrowe_count = 0;
+        book_iter->borrow_count = 0;
         book_iter->borrow_list = NULL;
         book_iter = book_iter->next;
     }
@@ -515,11 +519,11 @@ static void load_record_data(void)
         if (rec->is_returned == 1) {
             acc->fine += rec->fine;
         } else {
-            acc->borrow_num++;
+            acc->current_borrow_count++;
             book->borrowed++;
         }
-        acc->borrow_count++;
-        book->borrowe_count++;
+        acc->total_borrow_count++;
+        book->borrow_count++;
 
         loaded_count++;
     }
@@ -611,15 +615,15 @@ static void save_account_data(void){
         acc = acc->next;
     }
     while (acc != NULL) {
-        if (!write_fixed_field(fp, acc->use_name, sizeof(acc->use_name)) ||
+        if (!write_fixed_field(fp, acc->username, sizeof(acc->username)) ||
             !write_fixed_field(fp, acc->password, sizeof(acc->password)) ||
             fprintf(fp, "%s %d %d %.17g %d %d\n",
                     acc->id,
                     acc->borrow_limit,
-                    acc->borrow_count,
+                    acc->total_borrow_count,
                     acc->fine,
                     acc->role,
-                    acc->borrow_num) < 0) {
+                    acc->current_borrow_count) < 0) {
             printf("Failed to write account.txt\n");
             break;
         }
@@ -652,7 +656,7 @@ static void save_book_data(void)
             !write_int_field(fp, (int)book->category, 2) ||
             !write_int_field(fp, book->total, 6) ||
             !write_int_field(fp, book->borrowed, 6) ||
-            !write_int_field(fp, book->borrowe_count, 6) ||
+            !write_int_field(fp, book->borrow_count, 6) ||
             fputc('\n', fp) == EOF) {
             printf("Failed to write book.txt or field width overflowed\n");
             break;
@@ -758,4 +762,49 @@ void save_all_data(void)
     save_book_data();
     save_record_data();
     save_payment_order_data();
+}
+
+void program_release_heap_memory(void)
+{
+    PaymentOrder *po, *po_next;
+    BorrowRecord *br, *br_next;
+    Book *bk, *bk_next;
+    Account *ac, *ac_next;
+
+    overdue_array_free();
+
+    for (po = payment_order_head; po != NULL; po = po_next) {
+        po_next = po->next;
+        free(po);
+    }
+    payment_order_head = NULL;
+    payment_order_count = 0;
+
+    for (br = borrow_record_head; br != NULL; br = br_next) {
+        br_next = br->next;
+        free(br);
+    }
+    borrow_record_head = NULL;
+    borrow_record_count = 0;
+
+    for (bk = book_head; bk != NULL; bk = bk_next) {
+        bk_next = bk->next;
+        free(bk);
+    }
+    book_head = NULL;
+    book_count = 0;
+
+    for (ac = account_head; ac != NULL; ac = ac_next) {
+        ac_next = ac->next;
+        if (!account_is_builtin_default(ac)) {
+            free(ac);
+        }
+    }
+    account_head = NULL;
+    account_count = 0;
+    current_user = NULL;
+
+    memset(book_buckets, 0, sizeof(book_buckets));
+    memset(account_buckets, 0, sizeof(account_buckets));
+    memset(borrow_buckets, 0, sizeof(borrow_buckets));
 }

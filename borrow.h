@@ -9,5 +9,5 @@ int list_all_borrow_records(void);	//列出所有借阅记录（全部）
 int list_borrow_records_by_reader(const char *username);//按读者用户名列出借阅记录	
 int list_borrow_records_by_book(const char *isbn);//按图书ISBN列出借阅记录	
 int list_overdue_records(void);//列出所有逾期未还的记录	
-int admin_borrow_stats(void);//统计借阅情况	
+int admin_borrow_stats(void);//统计借阅情况
 int admin_borrow_menu(void);//管理员借阅管理菜单

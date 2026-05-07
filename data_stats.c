@@ -1,12 +1,12 @@
 #include "data_stats.h"
 #include "data.h"
+#include "book.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include "globals.h"
 #include "common.h"
 #include "account.h"
-#include "read.h"
-
+#include "borrow.h"
 typedef struct{
    const void *data;
    double key;
@@ -46,6 +46,36 @@ static void adjust_min_heap_down(StatsHeapNode *heap, int size, int parent){
     }
     heap[parent]=temp;
 }
+static void adjust_min_heap_up(StatsHeapNode *heap, int child)
+{
+    StatsHeapNode temp = heap[child];
+    while (child > 0) {
+        int parent = (child - 1) / 2;
+        if (heap[parent].key <= temp.key) {
+            break;
+        }
+        heap[child] = heap[parent];
+        child = parent;
+    }
+    heap[child] = temp;
+}
+
+static void stats_heap_keep_top(StatsHeapNode *heap, int *heap_size, int limit, const void *data, double key)
+{
+    if (limit <= 0) {
+        return;
+    }
+    if (*heap_size < limit) {
+        heap[*heap_size].data = data;
+        heap[*heap_size].key = key;
+        adjust_min_heap_up(heap, *heap_size);
+        (*heap_size)++;
+    } else if (key > heap[0].key) {
+        heap[0].data = data;
+        heap[0].key = key;
+        adjust_min_heap_down(heap, *heap_size, 0);
+    }
+}
 static void show_top_borrowed_books(int n){
     if(book_head==NULL){
         printf("暂无图书数据\n");
@@ -66,34 +96,37 @@ static void show_top_borrowed_books(int n){
         return;
     }
     while(current_book!=NULL){
-        if(heap_size<n){
-            heap[heap_size].data=current_book;
-            heap[heap_size].key=current_book->borrowe_count;
-            heap_size++;
-            if(heap_size==n){
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }else{
-            if(current_book->borrowe_count>heap[0].key){
-                heap[0].data=current_book;
-                heap[0].key=current_book->borrowe_count;
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }
+        stats_heap_keep_top(heap, &heap_size, n, current_book, (double)current_book->borrow_count);
         current_book=current_book->next;
     }
     quick_sort_desc(heap,0,heap_size-1);
     printf("======= 热门图书排行榜 =======\n");
-    printf("┌──────┬──────────────────────────────────────────┬──────────┐\n");
-    printf("│ 排名 │ 书名                                     │ 借阅次数 │\n");
-    printf("├──────┼──────────────────────────────────────────┼──────────┤\n");
-    for(int i = heap_size - 1, rank = 1; i >= 0; i--, rank++){
-        const char *title = ((Book*)heap[i].data)->title;
-        printf("│ %4d │ ", rank);
-        common_print_field(title, 40);
-        printf(" │ %8d │\n", (int)heap[i].key);
+    {
+        int widths[] = {4, 4, 8};
+        common_update_table_width(&widths[0], "排名");
+        common_update_table_width(&widths[1], "书名");
+        common_update_table_width(&widths[2], "借阅次数");
+        for (int i = 0, rank = 1; i < heap_size; i++, rank++) {
+            common_update_table_width_int(&widths[0], rank);
+            common_update_table_width(&widths[1], ((Book *)heap[i].data)->title);
+            common_update_table_width_int(&widths[2], (int)heap[i].key);
+        }
+        common_table_border(widths, 3, "┌", "┬", "┐");
+        printf("│"); common_table_cell("排名", widths[0]); common_table_cell("书名", widths[1]); common_table_cell("借阅次数", widths[2]); printf("\n");
+        common_table_border(widths, 3, "├", "┼", "┤");
+        for(int i = 0, rank = 1; i < heap_size; i++, rank++){
+            char rbuf[16];
+            char kbuf[16];
+            const char *row[3];
+            snprintf(rbuf, sizeof(rbuf), "%d", rank);
+            snprintf(kbuf, sizeof(kbuf), "%d", (int)heap[i].key);
+            row[0] = rbuf;
+            row[1] = ((Book *)heap[i].data)->title;
+            row[2] = kbuf;
+            common_table_row_wrapped(3, row, widths);
+        }
+        common_table_border(widths, 3, "└", "┴", "┘");
     }
-    printf("└──────┴──────────────────────────────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_category_stats(void) {
@@ -114,21 +147,53 @@ static void show_category_stats(void) {
         current_book = current_book->next;
     }
 
-    printf("┌────────┬────────┬────────┬────────┬────────┐\n");
-    printf("│ 分类   │ 种数   │ 总册   │ 外借   │ 在馆   │\n");
-    printf("├────────┼────────┼────────┼────────┼────────┤\n");
-    for (int category_index = 0; category_index < 8; category_index++) {
-        if (category_book_kinds[category_index]) {
-            printf("│ ");
-            common_print_field(category_names[category_index], 6);
-            printf(" │ %6d │ %6d │ %6d │ %6d │\n",
-                   category_book_kinds[category_index],
-                   category_total_copies[category_index],
-                   category_borrowed_copies[category_index],
-                   category_total_copies[category_index] - category_borrowed_copies[category_index]);
+    {
+        int widths_cat[] = {8, 6, 6, 6, 6};
+        char n1[16], n2[16], n3[16], n4[16];
+        int ci;
+        common_update_table_width(&widths_cat[0], "分类");
+        common_update_table_width(&widths_cat[1], "种数");
+        common_update_table_width(&widths_cat[2], "总册");
+        common_update_table_width(&widths_cat[3], "外借");
+        common_update_table_width(&widths_cat[4], "在馆");
+        for (ci = 0; ci < 8; ci++) {
+            if (!category_book_kinds[ci]) {
+                continue;
+            }
+            snprintf(n1, sizeof(n1), "%d", category_book_kinds[ci]);
+            snprintf(n2, sizeof(n2), "%d", category_total_copies[ci]);
+            snprintf(n3, sizeof(n3), "%d", category_borrowed_copies[ci]);
+            snprintf(n4, sizeof(n4), "%d", category_total_copies[ci] - category_borrowed_copies[ci]);
+            common_update_table_width(&widths_cat[0], category_names[ci]);
+            common_update_table_width(&widths_cat[1], n1);
+            common_update_table_width(&widths_cat[2], n2);
+            common_update_table_width(&widths_cat[3], n3);
+            common_update_table_width(&widths_cat[4], n4);
         }
+        common_table_border(widths_cat, 5, "┌", "┬", "┐");
+        {
+            const char *hdr[] = { "分类", "种数", "总册", "外借", "在馆" };
+            common_table_row_wrapped(5, hdr, widths_cat);
+        }
+        common_table_border(widths_cat, 5, "├", "┼", "┤");
+        for (ci = 0; ci < 8; ci++) {
+            const char *row[5];
+            if (!category_book_kinds[ci]) {
+                continue;
+            }
+            snprintf(n1, sizeof(n1), "%d", category_book_kinds[ci]);
+            snprintf(n2, sizeof(n2), "%d", category_total_copies[ci]);
+            snprintf(n3, sizeof(n3), "%d", category_borrowed_copies[ci]);
+            snprintf(n4, sizeof(n4), "%d", category_total_copies[ci] - category_borrowed_copies[ci]);
+            row[0] = category_names[ci];
+            row[1] = n1;
+            row[2] = n2;
+            row[3] = n3;
+            row[4] = n4;
+            common_table_row_wrapped(5, row, widths_cat);
+        }
+        common_table_border(widths_cat, 5, "└", "┴", "┘");
     }
-    printf("└────────┴────────┴────────┴────────┴────────┘\n");
 
     printf("\n各分类图书明细：\n");
     for (int category_index = 0; category_index < 8; category_index++) {
@@ -137,34 +202,68 @@ static void show_category_stats(void) {
         }
 
         printf("\n[%s]（%d种）\n", category_names[category_index], category_book_kinds[category_index]);
-        printf("┌──────────────────┬──────────────────────────────────────────┬──────────────────────┬────────────────────────────────┬────────┬────────┬────────┐\n");
-        printf("│ ISBN             │ 书名                                     │ 作者                 │ 出版社                         │ 总册   │ 外借   │ 在馆   │\n");
-        printf("├──────────────────┼──────────────────────────────────────────┼──────────────────────┼────────────────────────────────┼────────┼────────┼────────┤\n");
-
-        current_book = book_head;
-        while (current_book) {
-            int current_category = (int)current_book->category;
-            if (current_category < 0 || current_category >= 8) {
-                current_category = 0;
+        {
+            int widths[] = {4, 4, 4, 6, 4, 4, 4};
+            common_update_table_width(&widths[0], "ISBN");
+            common_update_table_width(&widths[1], "书名");
+            common_update_table_width(&widths[2], "作者");
+            common_update_table_width(&widths[3], "出版社");
+            common_update_table_width(&widths[4], "总册");
+            common_update_table_width(&widths[5], "外借");
+            common_update_table_width(&widths[6], "在馆");
+            current_book = book_head;
+            while (current_book) {
+                int current_category = (int)current_book->category;
+                if (current_category < 0 || current_category >= 8) {
+                    current_category = 0;
+                }
+                if (current_category == category_index) {
+                    common_update_table_width(&widths[0], current_book->isbn);
+                    common_update_table_width(&widths[1], current_book->title);
+                    common_update_table_width(&widths[2], current_book->author);
+                    common_update_table_width(&widths[3], current_book->publisher);
+                    common_update_table_width_int(&widths[4], current_book->total);
+                    common_update_table_width_int(&widths[5], current_book->borrowed);
+                    common_update_table_width_int(&widths[6], current_book->total - current_book->borrowed);
+                }
+                current_book = current_book->next;
             }
-
-            if (current_category == category_index) {
-                printf("│ ");
-                common_print_field(current_book->isbn, 16);
-                printf(" │ ");
-                common_print_field(current_book->title, 40);
-                printf(" │ ");
-                common_print_field(current_book->author, 20);
-                printf(" │ ");
-                common_print_field(current_book->publisher, 30);
-                printf(" │ %6d │ %6d │ %6d │\n",
-                       current_book->total,
-                       current_book->borrowed,
-                       current_book->total - current_book->borrowed);
+            common_table_border(widths, 7, "┌", "┬", "┐");
+            printf("│");
+            common_table_cell("ISBN", widths[0]);
+            common_table_cell("书名", widths[1]);
+            common_table_cell("作者", widths[2]);
+            common_table_cell("出版社", widths[3]);
+            common_table_cell("总册", widths[4]);
+            common_table_cell("外借", widths[5]);
+            common_table_cell("在馆", widths[6]);
+            printf("\n");
+            common_table_border(widths, 7, "├", "┼", "┤");
+            current_book = book_head;
+            while (current_book) {
+                int current_category = (int)current_book->category;
+                if (current_category < 0 || current_category >= 8) {
+                    current_category = 0;
+                }
+                if (current_category == category_index) {
+                    char s4[16], s5[16], s6[16];
+                    const char *row[7];
+                    snprintf(s4, sizeof(s4), "%d", current_book->total);
+                    snprintf(s5, sizeof(s5), "%d", current_book->borrowed);
+                    snprintf(s6, sizeof(s6), "%d", current_book->total - current_book->borrowed);
+                    row[0] = current_book->isbn;
+                    row[1] = current_book->title;
+                    row[2] = current_book->author;
+                    row[3] = current_book->publisher;
+                    row[4] = s4;
+                    row[5] = s5;
+                    row[6] = s6;
+                    common_table_row_wrapped(7, row, widths);
+                }
+                current_book = current_book->next;
             }
-            current_book = current_book->next;
+            common_table_border(widths, 7, "└", "┴", "┘");
         }
-        printf("└──────────────────┴──────────────────────────────────────────┴──────────────────────┴────────────────────────────────┴────────┴────────┴────────┘\n");
     }
 }
 static void show_monthly_heat(void)
@@ -216,33 +315,37 @@ static void show_top_fine_readers(int n){
         return;
     }
     while(current_account!=NULL){
-        if(heap_size<n){
-            heap[heap_size].data=current_account;
-            heap[heap_size].key=current_account->fine;
-            heap_size++;
-            if(heap_size==n){
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }else{
-            if(current_account->fine>heap[0].key){
-                heap[0].data=current_account;
-                heap[0].key=current_account->fine;
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }
+        stats_heap_keep_top(heap, &heap_size, n, current_account, current_account->fine);
         current_account=current_account->next;
     }
     quick_sort_desc(heap,0,heap_size-1);
     printf("======= 逾期罚款排行榜 =======\n");
-    printf("┌──────┬────────────────┬──────────┐\n");
-    printf("│ 排名 │ 用户名         │ 罚款金额 │\n");
-    printf("├──────┼────────────────┼──────────┤\n");
-    for(int i=heap_size-1,rank=1;i>=0;i--,rank++){
-        printf("│ %4d │ ", rank);
-        common_print_field(((Account*)heap[i].data)->use_name, 14);
-        printf(" │ %8.2f │\n", heap[i].key);
+    {
+        int widths[] = {4, 6, 8};
+        common_update_table_width(&widths[0], "排名");
+        common_update_table_width(&widths[1], "用户名");
+        common_update_table_width(&widths[2], "罚款金额");
+        for (int i = 0, rank = 1; i < heap_size; i++, rank++) {
+            common_update_table_width_int(&widths[0], rank);
+            common_update_table_width(&widths[1], ((Account *)heap[i].data)->username);
+            common_update_table_width_double(&widths[2], heap[i].key);
+        }
+        common_table_border(widths, 3, "┌", "┬", "┐");
+        printf("│"); common_table_cell("排名", widths[0]); common_table_cell("用户名", widths[1]); common_table_cell("罚款金额", widths[2]); printf("\n");
+        common_table_border(widths, 3, "├", "┼", "┤");
+        for(int i = 0, rank = 1; i < heap_size; i++, rank++){
+            char rbuf[16];
+            char fbuf[48];
+            const char *row[3];
+            snprintf(rbuf, sizeof(rbuf), "%d", rank);
+            snprintf(fbuf, sizeof(fbuf), "%.2f", heap[i].key);
+            row[0] = rbuf;
+            row[1] = ((Account *)heap[i].data)->username;
+            row[2] = fbuf;
+            common_table_row_wrapped(3, row, widths);
+        }
+        common_table_border(widths, 3, "└", "┴", "┘");
     }
-    printf("└──────┴────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_active_readers(int n)
@@ -266,34 +369,39 @@ static void show_active_readers(int n)
         return;
     }
     while(current_account!=NULL){
-        if(heap_size<n){
-            heap[heap_size].data=current_account;
-            heap[heap_size].key=(double)current_account->borrow_count;
-            heap_size++;
-            if(heap_size==n){
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }else{
-            if((double)current_account->borrow_count>heap[0].key){
-                heap[0].data=current_account;
-                heap[0].key=(double)current_account->borrow_count;
-                adjust_min_heap_down(heap,heap_size,0);
-            }
-        }
+        stats_heap_keep_top(heap, &heap_size, n, current_account, (double)current_account->total_borrow_count);
         current_account=current_account->next;
     }
     quick_sort_desc(heap, 0, heap_size - 1);
     printf("\n========== 读者活跃度 TOP%d ==========\n", heap_size);
-    printf("┌──────┬────────────────┬──────────┐\n");
-    printf("│ 排名 │ 用户名         │ 累计借阅 │\n");
-    printf("├──────┼────────────────┼──────────┤\n");
-    for (int i = 0; i < heap_size; i++) {
-        Account *acc = (Account *)heap[i].data;
-        printf("│ %4d │ ", i + 1);
-        common_print_field(acc->use_name, 14);
-        printf(" │ %8d │\n", acc->borrow_count);
+    {
+        int widths[] = {4, 6, 8};
+        common_update_table_width(&widths[0], "排名");
+        common_update_table_width(&widths[1], "用户名");
+        common_update_table_width(&widths[2], "累计借阅");
+        for (int i = 0; i < heap_size; i++) {
+            Account *acc = (Account *)heap[i].data;
+            common_update_table_width_int(&widths[0], i + 1);
+            common_update_table_width(&widths[1], acc->username);
+            common_update_table_width_int(&widths[2], acc->total_borrow_count);
+        }
+        common_table_border(widths, 3, "┌", "┬", "┐");
+        printf("│"); common_table_cell("排名", widths[0]); common_table_cell("用户名", widths[1]); common_table_cell("累计借阅", widths[2]); printf("\n");
+        common_table_border(widths, 3, "├", "┼", "┤");
+        for (int i = 0; i < heap_size; i++) {
+            Account *acc = (Account *)heap[i].data;
+            char rbuf[16];
+            char cbuf[16];
+            const char *row[3];
+            snprintf(rbuf, sizeof(rbuf), "%d", i + 1);
+            snprintf(cbuf, sizeof(cbuf), "%d", acc->total_borrow_count);
+            row[0] = rbuf;
+            row[1] = acc->username;
+            row[2] = cbuf;
+            common_table_row_wrapped(3, row, widths);
+        }
+        common_table_border(widths, 3, "└", "┴", "┘");
     }
-    printf("└──────┴────────────────┴──────────┘\n");
     free(heap);
 }
 static void show_unpopular_books(void){
@@ -305,7 +413,7 @@ static void show_unpopular_books(void){
     int count = 0;
     Book *p = book_head;
     while (p != NULL) {
-        if (p->borrowe_count == 0) {
+        if (p->borrow_count == 0) {
             printf("《%s》  作者：%s  ISBN：%s\n", p->title, p->author, p->isbn);
             count++;
         }
@@ -317,9 +425,204 @@ static void show_unpopular_books(void){
         printf("共 %d 本图书未被借阅。\n", count);
     printf("==========================================\n");
 }
-void data_stats_menu(void){
+/* 列出全部图书：管理端入口见完整表；基础入口（admin_table=0）只见书目 + 彩色「可借阅 / 暂无可借」 */
+int list_books(int admin_table)
+{
+    Book *current = book_head;
+    int count = 0;
+    int widths[9] = {4, 4, 4, 4, 6, 4, 4, 4, 4};
+    int admin_view = (admin_table != 0);
+    int ncols = admin_view ? 9 : 6;
+
+    printf("================== 图书列表 ==================\n");
+    if (current == NULL) {
+        printf("（暂无图书）\n");
+        return 0;
+    }
+    if (admin_view) {
+        common_update_table_width(&widths[0], "序号");
+        common_update_table_width(&widths[1], "ISBN");
+        common_update_table_width(&widths[2], "书名");
+        common_update_table_width(&widths[3], "作者");
+        common_update_table_width(&widths[4], "出版社");
+        common_update_table_width(&widths[5], "分类");
+        common_update_table_width(&widths[6], "馆藏总数");
+        common_update_table_width(&widths[7], "外借在册");
+        common_update_table_width(&widths[8], "累计借出次");
+    } else {
+        common_update_table_width(&widths[0], "ISBN");
+        common_update_table_width(&widths[1], "书名");
+        common_update_table_width(&widths[2], "作者");
+        common_update_table_width(&widths[3], "出版社");
+        common_update_table_width(&widths[4], "分类");
+        common_update_table_width(&widths[5], "借阅状态");
+        common_update_table_width(&widths[5], "暂无可借");
+    }
+    while (current != NULL) {
+        count++;
+        if (admin_view) {
+            common_update_table_width_int(&widths[0], count);
+            common_update_table_width(&widths[1], current->isbn);
+            common_update_table_width(&widths[2], current->title);
+            common_update_table_width(&widths[3], current->author);
+            common_update_table_width(&widths[4], current->publisher);
+            common_update_table_width(&widths[5], book_category_name(current->category));
+            common_update_table_width_int(&widths[6], current->total);
+            common_update_table_width_int(&widths[7], current->borrowed);
+            common_update_table_width_int(&widths[8], current->borrow_count);
+        } else {
+            common_update_table_width(&widths[0], current->isbn);
+            common_update_table_width(&widths[1], current->title);
+            common_update_table_width(&widths[2], current->author);
+            common_update_table_width(&widths[3], current->publisher);
+            common_update_table_width(&widths[4], book_category_name(current->category));
+        }
+        current = current->next;
+    }
+    current = book_head;
+    count = 0;
+    common_table_border(widths, ncols, "┌", "┬", "┐");
+    printf("│");
+    if (admin_view) {
+        common_table_cell("序号", widths[0]);
+        common_table_cell("ISBN", widths[1]);
+        common_table_cell("书名", widths[2]);
+        common_table_cell("作者", widths[3]);
+        common_table_cell("出版社", widths[4]);
+        common_table_cell("分类", widths[5]);
+        common_table_cell("馆藏总数", widths[6]);
+        common_table_cell("外借在册", widths[7]);
+        common_table_cell("累计借出次", widths[8]);
+    } else {
+        common_table_cell("ISBN", widths[0]);
+        common_table_cell("书名", widths[1]);
+        common_table_cell("作者", widths[2]);
+        common_table_cell("出版社", widths[3]);
+        common_table_cell("分类", widths[4]);
+        common_table_cell("借阅状态", widths[5]);
+    }
+    printf("\n");
+    common_table_border(widths, ncols, "├", "┼", "┤");
+    while (current != NULL) {
+        char s0[16], s6[16], s7[16], s8[16];
+        const char *row[9];
+        count++;
+        if (admin_view) {
+            snprintf(s0, sizeof(s0), "%d", count);
+            snprintf(s6, sizeof(s6), "%d", current->total);
+            snprintf(s7, sizeof(s7), "%d", current->borrowed);
+            snprintf(s8, sizeof(s8), "%d", current->borrow_count);
+            row[0] = s0;
+            row[1] = current->isbn;
+            row[2] = current->title;
+            row[3] = current->author;
+            row[4] = current->publisher;
+            row[5] = book_category_name(current->category);
+            row[6] = s6;
+            row[7] = s7;
+            row[8] = s8;
+            common_table_row_wrapped(ncols, row, widths);
+        } else {
+            int avail = current->total - current->borrowed;
+            if (avail < 0)
+                avail = 0;
+            printf("│");
+            printf(" ");
+            common_print_field(current->isbn, widths[0]);
+            printf(" │");
+            printf(" ");
+            common_print_field(current->title, widths[1]);
+            printf(" │");
+            printf(" ");
+            common_print_field(current->author, widths[2]);
+            printf(" │");
+            printf(" ");
+            common_print_field(current->publisher, widths[3]);
+            printf(" │");
+            printf(" ");
+            common_print_field(book_category_name(current->category), widths[4]);
+            printf(" │");
+            printf(" ");
+            common_print_borrow_availability_field(avail, widths[5]);
+            printf(" │\n");
+        }
+        current = current->next;
+    }
+    common_table_border(widths, ncols, "└", "┴", "┘");
+    if (admin_view)
+        printf("共 %d 本图书\n", count);
+    else {
+        printf("共 %d 本图书。\n", count);
+        printf("图例：%s可借阅%s = 当前在馆尚有可借册；%s暂无可借%s = 当前无在馆可借。\n",
+               common_color_success(), common_color_reset(),
+               common_color_error(), common_color_reset());
+    }
+    return count;
+}
+static void data_stats_handle_choice(int choice)
+{
     Account *user = account_get_current_user();
-    while(1){
+    switch (choice) {
+    case 1:
+        show_top_borrowed_books(10);
+        common_wait_for_continue(NULL);
+        break;
+    case 2:
+        show_category_stats();
+        common_wait_for_continue(NULL);
+        break;
+    case 3:
+        show_monthly_heat();
+        common_wait_for_continue(NULL);
+        break;
+    case 4:
+        show_unpopular_books();
+        common_wait_for_continue(NULL);
+        break;
+    case 5:
+        if (check_account_status(user, 1) != ERR_OK) {
+            common_print_error("需要管理员权限，请先以管理员登录。");
+            common_wait_for_continue(NULL);
+            break;
+        }
+        admin_borrow_stats();
+        common_wait_for_continue(NULL);
+        break;
+    case 6:
+        if (check_account_status(user, 1) != ERR_OK) {
+            common_print_error("需要管理员权限，请先以管理员登录。");
+            common_wait_for_continue(NULL);
+            break;
+        }
+        show_active_readers(10);
+        common_wait_for_continue(NULL);
+        break;
+    case 7:
+        if (check_account_status(user, 1) != ERR_OK) {
+            common_print_error("需要管理员权限，请先以管理员登录。");
+            common_wait_for_continue(NULL);
+            break;
+        }
+        show_top_fine_readers(10);
+        common_wait_for_continue(NULL);
+        break;
+    default:
+        printf("输入错误，请重新输入。\n");
+        common_wait_for_continue(NULL);
+        break;
+    }
+}
+
+void data_stats_menu(void)
+{
+    Account *user = account_get_current_user();
+    if (check_account_status(user, 1) != ERR_OK) {
+        common_print_error("需要管理员权限，请先以管理员登录后再使用数据统计管理。");
+        common_wait_for_continue(NULL);
+        return;
+    }
+
+    while (1) {
         common_print_title("数据统计管理");
         common_print_menu_item(1, "热门图书排行榜");
         common_print_menu_item(2, "图书分类统计");
@@ -330,52 +633,10 @@ void data_stats_menu(void){
         common_print_menu_item(7, "罚款排行榜（管理员）");
         common_print_menu_exit("返回主菜单");
         common_print_menu_end();
-        switch(input_int("请选择你要进行的操作（0-7）：", 0, 7, "输入错误，请输入 0-7。")){
-            case 1:
-                show_top_borrowed_books(10);
-                common_wait_for_continue(NULL);
-                break;
-            case 2:
-                show_category_stats();
-                common_wait_for_continue(NULL);
-                break;
-            case 3:
-                show_monthly_heat();
-                common_wait_for_continue(NULL);
-                break;
-            case 4:
-            show_unpopular_books();
-            common_wait_for_continue(NULL);
-            break;
-            case 5:
-            if (check_account_status(user, 1) != ERR_OK) {
-                common_print_error("需要管理员权限，请先以管理员登录。");
-                common_wait_for_continue(NULL);
-                break;
-            }
-            admin_borrow_stats();
-            common_wait_for_continue(NULL);
-            break;
-            case 6:
-            if (check_account_status(user, 1) != ERR_OK) {
-                common_print_error("需要管理员权限，请先以管理员登录。");
-                common_wait_for_continue(NULL);
-                break;
-            }
-            show_active_readers(10);
-            common_wait_for_continue(NULL);
-            break;
-            case 7:
-            if (check_account_status(user, 1) != ERR_OK) {
-                common_print_error("需要管理员权限，请先以管理员登录。");
-                common_wait_for_continue(NULL);
-                break;
-            }
-            show_top_fine_readers(10);
-            common_wait_for_continue(NULL);
-            break;
-            case 0:
-            return ;
-        }
+        common_print_menu_tip("项 5-7 为敏感管理数据，仅限管理员；无权限时会红字提示。[0]=返回");
+        int c = input_int("请选择你要进行的操作（0-7）：", 0, 7, "输入错误，请输入 0-7。");
+        if (c == 0)
+            return;
+        data_stats_handle_choice(c);
     }
 }

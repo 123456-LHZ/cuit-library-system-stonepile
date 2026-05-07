@@ -2,9 +2,9 @@
 #include "file_io.h"
 #include "account.h"
 #include "book.h"
-#include "read.h"
+#include "borrow.h"
 #include "data_stats.h"
-#include "system_maintain.h"
+#include "system_maintenance.h"
 static int read_menu_choice(void)
 {
     return input_int("请选择你要进行的操作（0-3）：", 0, 3, "输入错误，请输入 0-3。");
@@ -33,6 +33,7 @@ static void admin_operation_menu(void)
         common_print_menu_item(5, "系统维护管理");
         common_print_menu_exit("返回主菜单");
         common_print_menu_end();
+        common_print_menu_tip("需已登录且具有管理员角色；按类进入子菜单逐项操作。[0]=返回");
         switch (input_int("请选择管理员功能（0-5）：", 0, 5, "输入错误，请输入 0-5。")) {
         case 1:
             book_menu();
@@ -47,7 +48,7 @@ static void admin_operation_menu(void)
             data_stats_menu();
             break;
         case 5:
-            system_maintain_menu();
+            system_maintenance_menu();
             break;
         case 0:
             return;
@@ -66,6 +67,7 @@ void main_menu(void)
         common_print_menu_item(3, "管理员操作");
         common_print_menu_exit("退出系统");
         common_print_menu_end();
+        common_print_menu_tip("惯例：绿色=成功，黄色=注意，红色=错误；[0]=退出/返回。[1] 读者账户；[2] 读者借阅；[3] 管理员（图书/账户/借阅/统计/维护，子菜单操作）需管理员登录。");
         switch (read_menu_choice()) {
         case 1:
             account_menu();
@@ -88,5 +90,6 @@ int main(void)
     load_all_data();
     main_menu();
     save_all_data();
+    program_release_heap_memory();
     return 0;
 }

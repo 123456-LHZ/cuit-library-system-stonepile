@@ -1,3 +1,0 @@
-admin                         admin                                             0 10 9 34 1 0
-alice                         alice123                                          1 10 16 53 0 8
-bob                           bob123                                            2 10 8 0 0 4

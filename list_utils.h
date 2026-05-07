@@ -1,5 +1,7 @@
 #pragma once
 #include <stddef.h>
+unsigned hash_string_djb2(const char *s);
+int hash_bucket_index(const char *s, int bucket_count);
 int common_slist_remove_node(void **phead, void *target, size_t prev_offset, size_t next_offset);
 int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t next_offset);
 int common_hash_push_front(
