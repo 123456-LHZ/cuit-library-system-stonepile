@@ -7,8 +7,6 @@
 #include "book.h"
 #include "globals.h"
 #include "common.h"
-#include "input_steps.h"
-#include "list_utils.h"
 #include "errcodes.h"
 #include "account.h"
 typedef struct book_score{
@@ -89,6 +87,20 @@ static int count_occurrences(const char *str, const char *keyword)
     }
     return count;
 }
+/* 单字节 ASCII 在书名里往往出现很多次；按次数计分会让「一个字母」匹配几乎全书。
+ * 对此类 token 按「每字段是否命中」各记一次权重；多字节（如一个汉字）仍按出现次数计分。 */
+static int token_is_single_byte_ascii_noise(const char *token, size_t len)
+{
+    return len == 1 && (unsigned char)token[0] < 0x80U;
+}
+static int token_field_score(const char *hay, const char *token, int weight, int ascii_noise)
+{
+    if (hay == NULL || token == NULL || token[0] == '\0')
+        return 0;
+    if (ascii_noise)
+        return str_find_ic(hay, token) != NULL ? weight : 0;
+    return count_occurrences(hay, token) * weight;
+}
 /* 搜索结果按分数从高到低排序 */
 static int compare_score_desc(const void* a,const void* b){
     const BookScore *score_a = (const BookScore *)a;
@@ -118,6 +130,67 @@ const char *book_category_name(BookCategory c)
         return "未分类";
     }
 }
+
+/* 与账户「说明 | 当前信息」一致；incoming_preview=1 时馆藏行显示为「本次入库数量」（待入库核对） */
+void book_print_profile_table(const Book *book, const char *title_banner, int incoming_preview)
+{
+    int widths[] = {12, 4};
+    char tbuf[32], bbuf[32], abuf[32];
+    const char *hdr[] = { "说明", "当前信息" };
+    const char *total_label = incoming_preview ? "本次入库数量" : "馆藏总数";
+
+    if (book == NULL) {
+        return;
+    }
+    snprintf(tbuf, sizeof(tbuf), "%d", book->total);
+    snprintf(bbuf, sizeof(bbuf), "%d", book->borrowed);
+    snprintf(abuf, sizeof(abuf), "%d", book->borrow_count);
+
+    common_update_table_width(&widths[0], hdr[0]);
+    common_update_table_width(&widths[1], hdr[1]);
+    common_update_table_width(&widths[0], "书号（ISBN）");
+    common_update_table_width(&widths[0], "书名");
+    common_update_table_width(&widths[0], "作者");
+    common_update_table_width(&widths[0], "出版社");
+    common_update_table_width(&widths[0], "分类");
+    common_update_table_width(&widths[0], total_label);
+    common_update_table_width(&widths[0], "外借在册");
+    common_update_table_width(&widths[0], "累计借出次数");
+    common_update_table_width(&widths[1], book->isbn);
+    common_update_table_width(&widths[1], book->title);
+    common_update_table_width(&widths[1], book->author);
+    common_update_table_width(&widths[1], book->publisher);
+    common_update_table_width(&widths[1], book_category_name(book->category));
+    common_update_table_width(&widths[1], tbuf);
+    common_update_table_width(&widths[1], bbuf);
+    common_update_table_width(&widths[1], abuf);
+
+    if (title_banner != NULL && title_banner[0] != '\0') {
+        printf("\n%s\n", title_banner);
+    }
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *row1[] = { "书号（ISBN）", book->isbn };
+        const char *row2[] = { "书名", book->title };
+        const char *row3[] = { "作者", book->author };
+        const char *row4[] = { "出版社", book->publisher };
+        const char *row5[] = { "分类", book_category_name(book->category) };
+        const char *row6[] = { total_label, tbuf };
+        const char *row7[] = { "外借在册", bbuf };
+        const char *row8[] = { "累计借出次数", abuf };
+        common_table_row_wrapped(2, row1, widths);
+        common_table_row_wrapped(2, row2, widths);
+        common_table_row_wrapped(2, row3, widths);
+        common_table_row_wrapped(2, row4, widths);
+        common_table_row_wrapped(2, row5, widths);
+        common_table_row_wrapped(2, row6, widths);
+        common_table_row_wrapped(2, row7, widths);
+        common_table_row_wrapped(2, row8, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
+}
 /* 计算图书与关键字的匹配程度 */
 static int calculate_book_score(Book *book, const char *keyword)
 {
@@ -138,18 +211,21 @@ static int calculate_book_score(Book *book, const char *keyword)
         if (*p == '\0')
             break;
         size_t len = strcspn(p, " \t\r\n");
-        if (len >= 2) {
+        if (len >= 1) {
             char token[100];
             if (len >= sizeof(token))
                 len = sizeof(token) - 1;
             memcpy(token, p, len);
             token[len] = '\0';
 
-            total_score += count_occurrences(book->title, token) * weight_title;
-            total_score += count_occurrences(book->author, token) * weight_author;
-            total_score += count_occurrences(book->publisher, token) * weight_publisher;
-            total_score += count_occurrences(cat_name, token) * weight_category;
-            total_score += count_occurrences(book->isbn, token) * weight_isbn;
+            {
+                int asc_noise = token_is_single_byte_ascii_noise(token, len);
+                total_score += token_field_score(book->title, token, weight_title, asc_noise);
+                total_score += token_field_score(book->author, token, weight_author, asc_noise);
+                total_score += token_field_score(book->publisher, token, weight_publisher, asc_noise);
+                total_score += token_field_score(cat_name, token, weight_category, asc_noise);
+                total_score += token_field_score(book->isbn, token, weight_isbn, asc_noise);
+            }
         }
         p += len;
     }
@@ -246,6 +322,158 @@ static int same_book_info(const Book *a, const Book *b)
             strcmp(a->publisher, b->publisher) == 0);
 }
 
+/* 单字段重录（step 与 book_apply_step / book_prompt_step 一致，0-5） */
+static int book_reinput_one_field(Book *book, int step)
+{
+    char line[512];
+    const char *prompt;
+    if (book == NULL || step < 0 || step > 5) {
+        return 0;
+    }
+    prompt = book_prompt_step(step);
+    if (prompt == NULL) {
+        return 0;
+    }
+    while (1) {
+        if (input_string_ex(prompt, line, sizeof(line), 0, "读取输入失败，请重试。") <= 0) {
+            return 0;
+        }
+        if (!book_apply_step(step, line, book)) {
+            continue;
+        }
+        if (step == 0 && book->isbn[0] == '\0') {
+            printf("书号不能为空，请重新输入。\n");
+            continue;
+        }
+        return 1;
+    }
+}
+
+/* 录入完成后：展示汇总 → 确认 / 改单项 / 取消。返回 1 表示可调用 add_book，0 表示放弃入库 */
+static int book_confirm_or_revise_before_add(Book *book)
+{
+    int choice;
+    int field;
+    if (book == NULL) {
+        return 0;
+    }
+    while (1) {
+        book_print_profile_table(book, "========== 请核对以下入库信息 ==========", 1);
+        printf("1. 确认无误，提交入库\n");
+        printf("2. 修改其中某项后重新核对\n");
+        printf("0. 取消本次入库\n");
+        choice = input_int("请选择（0-2）：", 0, 2, "请输入 0-2。");
+        if (choice == 0) {
+            return 0;
+        }
+        if (choice == 1) {
+            return 1;
+        }
+        if (choice != 2) {
+            continue;
+        }
+        printf("请选择要修改的项：1.书号 2.书名 3.作者 4.出版社 5.分类 6.入库数量 0.返回核对\n");
+        field = input_int("请选择（0-6）：", 0, 6, "请输入 0-6。");
+        if (field == 0) {
+            continue;
+        }
+        if (field < 1 || field > 6) {
+            continue;
+        }
+        if (!book_reinput_one_field(book, field - 1)) {
+            printf("已取消该项修改。\n");
+        }
+    }
+}
+
+/* 修改图书退出时：三列表格对齐显示修改前 / 修改后 */
+static void book_print_old_new_compare_table(const Book *before, const Book *after)
+{
+    int widths[3] = {14, 28, 28};
+    char tbuf[16], bbuf[16];
+    char n1b[16], n1a[16], n2b[16], n2a[16], n3b[16], n3a[16];
+    const char *hdr[] = { "项目", "修改前", "修改后" };
+    const char *r1[3], *r2[3], *r3[3], *r4[3], *r5[3], *r6[3], *r7[3], *r8[3];
+    int i;
+    if (before == NULL || after == NULL) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        common_update_table_width(&widths[i], hdr[i]);
+    }
+    common_update_table_width(&widths[0], "书号（ISBN）");
+    common_update_table_width(&widths[1], before->isbn);
+    common_update_table_width(&widths[2], after->isbn);
+    common_update_table_width(&widths[0], "书名");
+    common_update_table_width(&widths[1], before->title);
+    common_update_table_width(&widths[2], after->title);
+    common_update_table_width(&widths[0], "作者");
+    common_update_table_width(&widths[1], before->author);
+    common_update_table_width(&widths[2], after->author);
+    common_update_table_width(&widths[0], "出版社");
+    common_update_table_width(&widths[1], before->publisher);
+    common_update_table_width(&widths[2], after->publisher);
+    common_update_table_width(&widths[0], "分类");
+    common_update_table_width(&widths[1], book_category_name(before->category));
+    common_update_table_width(&widths[2], book_category_name(after->category));
+    snprintf(tbuf, sizeof(tbuf), "%d", before->total);
+    snprintf(bbuf, sizeof(bbuf), "%d", after->total);
+    common_update_table_width(&widths[0], "馆藏总数");
+    common_update_table_width(&widths[1], tbuf);
+    common_update_table_width(&widths[2], bbuf);
+    snprintf(tbuf, sizeof(tbuf), "%d", before->borrowed);
+    snprintf(bbuf, sizeof(bbuf), "%d", after->borrowed);
+    common_update_table_width(&widths[0], "外借在册");
+    common_update_table_width(&widths[1], tbuf);
+    common_update_table_width(&widths[2], bbuf);
+    snprintf(tbuf, sizeof(tbuf), "%d", before->borrow_count);
+    snprintf(bbuf, sizeof(bbuf), "%d", after->borrow_count);
+    common_update_table_width(&widths[0], "累计借出次数");
+    common_update_table_width(&widths[1], tbuf);
+    common_update_table_width(&widths[2], bbuf);
+
+    r1[0] = "书号（ISBN）"; r1[1] = before->isbn;          r1[2] = after->isbn;
+    r2[0] = "书名";       r2[1] = before->title;          r2[2] = after->title;
+    r3[0] = "作者";       r3[1] = before->author;        r3[2] = after->author;
+    r4[0] = "出版社";     r4[1] = before->publisher;     r4[2] = after->publisher;
+    r5[0] = "分类";       r5[1] = book_category_name(before->category);
+    r5[2] = book_category_name(after->category);
+    snprintf(n1b, sizeof(n1b), "%d", before->total);
+    snprintf(n1a, sizeof(n1a), "%d", after->total);
+    r6[0] = "馆藏总数";   r6[1] = n1b;                   r6[2] = n1a;
+    snprintf(n2b, sizeof(n2b), "%d", before->borrowed);
+    snprintf(n2a, sizeof(n2a), "%d", after->borrowed);
+    r7[0] = "外借在册";   r7[1] = n2b;                   r7[2] = n2a;
+    snprintf(n3b, sizeof(n3b), "%d", before->borrow_count);
+    snprintf(n3a, sizeof(n3a), "%d", after->borrow_count);
+    r8[0] = "累计借出次数"; r8[1] = n3b;                 r8[2] = n3a;
+
+    printf("\n========== 修改前后对照 ==========\n");
+    common_table_border(widths, 3, "┌", "┬", "┐");
+    common_table_row_wrapped(3, hdr, widths);
+    common_table_border(widths, 3, "├", "┼", "┤");
+    common_table_row_wrapped(3, r1, widths);
+    common_table_row_wrapped(3, r2, widths);
+    common_table_row_wrapped(3, r3, widths);
+    common_table_row_wrapped(3, r4, widths);
+    common_table_row_wrapped(3, r5, widths);
+    common_table_row_wrapped(3, r6, widths);
+    common_table_row_wrapped(3, r7, widths);
+    common_table_row_wrapped(3, r8, widths);
+    common_table_border(widths, 3, "└", "┴", "┘");
+}
+
+static int book_editable_fields_equal(const Book *a, const Book *b)
+{
+    if (a == NULL || b == NULL) {
+        return 0;
+    }
+    return strcmp(a->title, b->title) == 0 &&
+           strcmp(a->author, b->author) == 0 &&
+           strcmp(a->publisher, b->publisher) == 0 &&
+           a->category == b->category;
+}
+
 /* 判断图书 ISBN 是否匹配 */
  int book_isbn_match(const void *node, const void *key)
 {
@@ -305,11 +533,8 @@ int add_book(const Book *new_book){
             exist->total += new_book->total;
             return ERR_OK;
     }else{
-        printf("检测到ISBN相同但图书信息不同，是否覆盖信息？(y/n): \n");
-        printf("旧的图书信息是：%s %s %s [%s]\n", exist->title, exist->author, exist->publisher,
-               book_category_name(exist->category));
-        printf("新的图书信息是：%s %s %s [%s]\n", new_book->title, new_book->author, new_book->publisher,
-               book_category_name(new_book->category));
+        printf("检测到 ISBN 相同但书目信息不同，请对照下表后选择操作。\n");
+        book_print_old_new_compare_table(exist, new_book);
         int confirm = common_confirm_yes_no("是否覆盖信息？(y/n)\n（输入1覆盖信息并累加库存，输入2不覆盖信息但添加数量，其他输入不覆盖信息且不添加数量）: ");
         if (confirm == 1) {
             snprintf(exist->title,sizeof(exist->title),"%s",new_book->title);
@@ -345,55 +570,57 @@ int add_book(const Book *new_book){
     book_count++;
     return ERR_OK;
 }//增加新图书
-/* 修改图书信息 */
+/* 修改图书信息（编辑仅写入草稿，退出时表格确认后再写回书目） */
 int update_book(const char *isbn){
     if (isbn == NULL) return ERR_PARAM;
     Book *target = find_book_by_isbn(isbn);
     if (target == NULL) return ERR_NOT_FOUND;
 
-    printf("当前图书信息：\n");
-    printf("ISBN: %s\n", target->isbn);
-    printf("书名: %s\n", target->title);
-    printf("作者: %s\n", target->author);
-    printf("出版社: %s\n", target->publisher);
-    printf("分类: %s\n", book_category_name(target->category));
+    Book original;
+    Book draft;
+    memcpy(&original, target, sizeof(Book));
+    memcpy(&draft, target, sizeof(Book));
+
+    printf("\n========== 当前图书完整信息（修改前快照）==========\n");
+    printf("以下编辑仅影响草稿，需退出时确认后才会写入系统。\n");
+    book_print_profile_table(&draft, NULL, 0);
     while (1) {
         int result = input_int(
-            "请选择要修改的字段（不修改请输入0）\n1.书名\n2.作者\n3.出版社\n4.分类\n0.退出: ",
+            "请选择要修改的字段（0 结束并核对保存）\n1.书名\n2.作者\n3.出版社\n4.分类\n0.结束编辑并核对: ",
             0, 4, "请输入0-4之间的整数。"
         );
         switch (result) {
             case 1: {
-                char new_title[sizeof(target->title)];
+                char new_title[sizeof(draft.title)];
                 if (input_string_ex("请输入新的书名（直接回车可取消）: ", new_title, sizeof(new_title), 1, "读取输入失败。") <= 0
                     || new_title[0] == '\0') {
                     printf("取消修改书名。\n");
                     break;
                 }
-                snprintf(target->title, sizeof(target->title), "%s", new_title);
-                printf("书名已更新为：%s\n", target->title);
+                snprintf(draft.title, sizeof(draft.title), "%s", new_title);
+                printf("（草稿）书名已改为：%s\n", draft.title);
                 break;
             }
             case 2: {
-                char new_author[sizeof(target->author)];
+                char new_author[sizeof(draft.author)];
                 if (input_string_ex("请输入新的作者（直接回车可取消）: ", new_author, sizeof(new_author), 1, "读取输入失败。") <= 0
                     || new_author[0] == '\0') {
                     printf("取消修改作者。\n");
                     break;
                 }
-                snprintf(target->author, sizeof(target->author), "%s", new_author);
-                printf("作者已更新为：%s\n", target->author);
+                snprintf(draft.author, sizeof(draft.author), "%s", new_author);
+                printf("（草稿）作者已改为：%s\n", draft.author);
                 break;
             }
             case 3: {
-                char new_publisher[sizeof(target->publisher)];
+                char new_publisher[sizeof(draft.publisher)];
                 if (input_string_ex("请输入新的出版社（直接回车可取消）: ", new_publisher, sizeof(new_publisher), 1, "读取输入失败。") <= 0
                     || new_publisher[0] == '\0') {
                     printf("取消修改出版社。\n");
                     break;
                 }
-                snprintf(target->publisher, sizeof(target->publisher), "%s", new_publisher);
-                printf("出版社已更新为：%s\n", target->publisher);
+                snprintf(draft.publisher, sizeof(draft.publisher), "%s", new_publisher);
+                printf("（草稿）出版社已改为：%s\n", draft.publisher);
                 break;
             }
             case 4: {
@@ -422,13 +649,27 @@ int update_book(const char *isbn){
                 if (endptr == category_text || (endptr != NULL && *endptr != '\0')
                     || c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER) {
                     printf("请输入1-7之间的整数。\n");
-                    return ERR_INVALID_BOOK;
+                    break;
                 }
-                target->category = (BookCategory)c;
-                printf("分类已更新为：%s\n", book_category_name(target->category));
+                draft.category = (BookCategory)c;
+                printf("（草稿）分类已改为：%s\n", book_category_name(draft.category));
                 break;
             }
             case 0:
+                if (book_editable_fields_equal(&original, &draft)) {
+                    common_print_hint("未修改书名、作者、出版社或分类，无需保存。");
+                    return ERR_OK;
+                }
+                book_print_old_new_compare_table(&original, &draft);
+                if (common_confirm_yes_no("确定按上表将修改写入书目记录吗？(y/n) ") != 1) {
+                    common_print_hint("已取消保存，书目信息未改变。");
+                    return ERR_OK;
+                }
+                snprintf(target->title, sizeof(target->title), "%s", draft.title);
+                snprintf(target->author, sizeof(target->author), "%s", draft.author);
+                snprintf(target->publisher, sizeof(target->publisher), "%s", draft.publisher);
+                target->category = draft.category;
+                common_print_success("修改已保存。");
                 return ERR_OK;
             default:
                 break;
@@ -447,17 +688,7 @@ int delete_book(const char *isbn){
         return ERR_BORROWED;
     }
 
-    /* 显示图书完整信息让用户确认 */
-    printf("\n=== 确认删除以下图书 ===\n");
-    printf("ISBN: %s\n", target->isbn);
-    printf("书名: %s\n", target->title);
-    printf("作者: %s\n", target->author);
-    printf("出版社: %s\n", target->publisher);
-    printf("分类: %s\n", book_category_name(target->category));
-    printf("库存: %d\n", target->total);
-    printf("借出: %d\n", target->borrowed);
-    printf("借出次数: %d\n", target->borrow_count);
-    printf("========================\n");
+    book_print_profile_table(target, "=== 确认删除以下图书 ===", 0);
     int confirm = common_confirm_yes_no("确定要删除这本书吗？(y/n): ");
     if (confirm != 1) {
         printf("已取消删除。\n");
@@ -647,6 +878,11 @@ static void book_admin_handle_choice(int choice)
             common_wait_for_continue(NULL);
             break;
         }
+        if (!book_confirm_or_revise_before_add(&new_book)) {
+            printf("已取消入库。\n");
+            common_wait_for_continue(NULL);
+            break;
+        }
         int result = add_book(&new_book);
         if (result == ERR_OK)
             common_print_success("增加图书成功。");
@@ -664,10 +900,11 @@ static void book_admin_handle_choice(int choice)
             break;
         }
         int result = update_book(isbn);
-        if (result == ERR_OK)
-            common_print_success("修改图书成功。");
-        else
-            printf("%s修改图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
+        if (result == ERR_NOT_FOUND) {
+            common_print_warning("未找到该ISBN的图书。");
+        } else if (result != ERR_OK) {
+            printf("%s修改图书遇到问题（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
+        }
         common_wait_for_continue(NULL);
         break;
     }
@@ -702,15 +939,7 @@ static void book_admin_handle_choice(int choice)
         if (result == NULL)
             printf("未找到图书。\n");
         else {
-            printf("图书信息如下：\n");
-            printf("ISBN: %s\n", result->isbn);
-            printf("书名: %s\n", result->title);
-            printf("作者: %s\n", result->author);
-            printf("出版社: %s\n", result->publisher);
-            printf("分类: %s\n", book_category_name(result->category));
-            printf("库存: %d\n", result->total);
-            printf("借出: %d\n", result->borrowed);
-            printf("借出次数: %d\n", result->borrow_count);
+            book_print_profile_table(result, "图书信息如下", 0);
         }
         common_wait_for_continue(NULL);
         break;

@@ -6,7 +6,6 @@
 #include "common.h"
 #include "errcodes.h"
 #include "file_io.h"
-#include "list_utils.h"
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
@@ -147,80 +146,136 @@ static int check_hash_integrity(void)
 /* ==================== 1. 系统健康检查 ==================== */
 static void system_health_check(void)
 {
-    printf("\n========== 系统健康检查 ==========\n");
-    printf("账户数量：%d\n", account_count);
-    printf("图书种类：%d\n", book_count);
-    printf("借阅记录总数：%d\n", borrow_record_count);
-    int borrowed_now = 0;//当前在借的册数
-    BorrowRecord *current_record = borrow_record_head;
-    while (current_record != NULL) {
+    int borrowed_now = 0;
+    int overdue_now = 0;
+    int book_borrowed = 0;
+    int reader_borrowed = 0;
+    int list_issues;
+    int hash_issues;
+    time_t now_time;
+    BorrowRecord *current_record;
+    Book *current_book;
+    Account *current_account;
+    int widths[] = {22, 40};
+    char n_acc[32], n_book[32], n_rec[32], n_bor[32], n_od[32];
+    char n_bkb[32], n_rdr[32];
+    char consistency[192];
+    char list_st[96];
+    char hash_st[96];
+    const char *hdr[] = { "说明", "当前信息" };
+/*通过简单的遍历借阅记录链表，统计当前的所有交叉的数据是否有问题*/
+    for (current_record = borrow_record_head; current_record != NULL; current_record = current_record->next) {
         if (current_record->is_returned == 0) {
             borrowed_now++;
         }
-        current_record = current_record->next;
     }
-    printf("当前在借册数：%d\n", borrowed_now);
-    int overdue_now = 0;//当前逾期的册数
-    time_t now_time = time(NULL);
-    current_record = borrow_record_head;
-    while (current_record != NULL) {
+    now_time = time(NULL);
+    for (current_record = borrow_record_head; current_record != NULL; current_record = current_record->next) {
         if (current_record->is_returned == 0 &&
             difftime(now_time, current_record->borrow_time) > FREE_DAYS * 86400) {
             overdue_now++;
         }
-        current_record = current_record->next;
     }
-    printf("当前逾期册数：%d\n", overdue_now);
-    int book_borrowed = 0;//图书外借数
-    int reader_borrowed = 0;//读者在借数
-    Book *current_book = book_head;
-    while (current_book != NULL) {
+    for (current_book = book_head; current_book != NULL; current_book = current_book->next) {
         book_borrowed += current_book->borrowed;
-        current_book = current_book->next;
     }
-    Account *current_account = account_head;
-    while (current_account != NULL) {
-        /* current_borrow_count 表示账户侧统计的在借数量。 */
+    for (current_account = account_head; current_account != NULL; current_account = current_account->next) {
         reader_borrowed += current_account->current_borrow_count;
-        current_account = current_account->next;
     }
     if (book_borrowed == reader_borrowed) {
-        printf("数据一致性：正常（图书外借数 = 读者在借数 = %d）\n", book_borrowed);
+        snprintf(consistency, sizeof(consistency),
+                 "正常（图书外借合计 = 读者在借合计 = %d）", book_borrowed);
     } else {
-        printf("数据一致性：异常！图书外借 %d != 读者在借 %d\n",
-               book_borrowed, reader_borrowed);
+        snprintf(consistency, sizeof(consistency),
+                 "异常：图书外借 %d ≠ 读者在借 %d", book_borrowed, reader_borrowed);
     }
-    int list_issues = 0;
-    list_issues += check_account_list_integrity();
-    list_issues += check_book_list_integrity();
-    list_issues += check_record_list_integrity();
+    list_issues = check_account_list_integrity() + check_book_list_integrity() + check_record_list_integrity();
     if (list_issues == 0) {
-        printf("链表状态：正常（完整性检查通过）\n");
+        snprintf(list_st, sizeof(list_st), "正常（完整性检查通过）");
     } else {
-        printf("链表状态：异常（发现 %d 处不一致）\n", list_issues);
+        snprintf(list_st, sizeof(list_st), "异常（%d 处不一致）", list_issues);
     }
-        int hash_issues = check_hash_integrity();
-        if (hash_issues == 0) {
-            printf("哈希表状态：正常（索引完整性检查通过）\n");
-        } else {
-            printf("哈希表状态：异常（发现 %d 条哈希悬挂索引）\n", hash_issues);
-        }
-    printf("===================================\n");
+    hash_issues = check_hash_integrity();
+    if (hash_issues == 0) {
+        snprintf(hash_st, sizeof(hash_st), "正常（索引完整性检查通过）");
+    } else {
+        snprintf(hash_st, sizeof(hash_st), "异常（%d 条悬挂索引）", hash_issues);
+    }
+/*打印当前的账户数量，图书种类，借阅记录总数，当前在借册数，当前逾期册数，图书外借合计，读者在借合计*/
+    snprintf(n_acc, sizeof(n_acc), "%d", account_count);
+    snprintf(n_book, sizeof(n_book), "%d", book_count);
+    snprintf(n_rec, sizeof(n_rec), "%d", borrow_record_count);
+    snprintf(n_bor, sizeof(n_bor), "%d", borrowed_now);
+    snprintf(n_od, sizeof(n_od), "%d", overdue_now);
+    snprintf(n_bkb, sizeof(n_bkb), "%d", book_borrowed);
+    snprintf(n_rdr, sizeof(n_rdr), "%d", reader_borrowed);
+/*更新表格的宽度*/
+    common_update_table_width(&widths[0], hdr[0]);
+    common_update_table_width(&widths[1], hdr[1]);
+    common_update_table_width(&widths[0], "账户数量");
+    common_update_table_width(&widths[0], "图书种类");
+    common_update_table_width(&widths[0], "借阅记录总数");
+    common_update_table_width(&widths[0], "当前在借册数");
+    common_update_table_width(&widths[0], "当前逾期册数");
+    common_update_table_width(&widths[0], "图书外借合计（册）");
+    common_update_table_width(&widths[0], "读者在借合计（册）");
+    common_update_table_width(&widths[0], "数据一致性");
+    common_update_table_width(&widths[0], "主链表完整性");
+    common_update_table_width(&widths[0], "哈希索引完整性");
+    common_update_table_width(&widths[1], n_acc);
+    common_update_table_width(&widths[1], n_book);
+    common_update_table_width(&widths[1], n_rec);
+    common_update_table_width(&widths[1], n_bor);
+    common_update_table_width(&widths[1], n_od);
+    common_update_table_width(&widths[1], n_bkb);
+    common_update_table_width(&widths[1], n_rdr);
+    common_update_table_width(&widths[1], consistency);
+    common_update_table_width(&widths[1], list_st);
+    common_update_table_width(&widths[1], hash_st);
+
+    printf("\n========== 系统健康检查 ==========\n");
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *r1[] = { "账户数量", n_acc };
+        const char *r2[] = { "图书种类", n_book };
+        const char *r3[] = { "借阅记录总数", n_rec };
+        const char *r4[] = { "当前在借册数", n_bor };
+        const char *r5[] = { "当前逾期册数", n_od };
+        const char *r6[] = { "图书外借合计（册）", n_bkb };
+        const char *r7[] = { "读者在借合计（册）", n_rdr };
+        const char *r8[] = { "数据一致性", consistency };
+        const char *r9[] = { "主链表完整性", list_st };
+        const char *r10[] = { "哈希索引完整性", hash_st };
+        common_table_row_wrapped(2, r1, widths);
+        common_table_row_wrapped(2, r2, widths);
+        common_table_row_wrapped(2, r3, widths);
+        common_table_row_wrapped(2, r4, widths);
+        common_table_row_wrapped(2, r5, widths);
+        common_table_row_wrapped(2, r6, widths);
+        common_table_row_wrapped(2, r7, widths);
+        common_table_row_wrapped(2, r8, widths);
+        common_table_row_wrapped(2, r9, widths);
+        common_table_row_wrapped(2, r10, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
 }
 /* 按二进制方式复制文件：成功返回 1，失败返回 0。 */
 static int copy_file_binary(const char *src_path, const char *dst_path)
 {
     FILE *src = fopen(src_path, "rb");
     if (src == NULL) {
-        return 0;
+        return 0;//如果源文件不存在，则返回0
     }
     FILE *dst = fopen(dst_path, "wb");
     if (dst == NULL) {
         fclose(src);
         return 0;
     }
-    unsigned char buffer[4096]; // 分块复制缓冲区
+    unsigned char buffer[4096]; // 隔离数据的缓冲区
     size_t nread;               // 本轮读取字节数
+    /*多次读取源文件，并写入到目标文件*/
     while ((nread = fread(buffer, 1, sizeof(buffer), src)) > 0) {
         /* 写入字节数必须与读取字节数一致，否则视为复制失败。 */
         if (fwrite(buffer, 1, nread, dst) != nread) {
@@ -246,22 +301,22 @@ static void backup_data_to_separate_files(void)
     struct tm *tm_buf = localtime(&now);
     if (tm_buf == NULL) {
         printf("获取系统时间失败，无法执行备份。\n");
-        return;
+        return;//如果获取系统时间失败，则直接返回
     }
     if (common_confirm_yes_no("确认现在创建数据备份文件吗？(y/n): ") != 1) {
         printf("已取消备份。\n");
         return;
     }
-    save_all_data(); // 先落盘，避免复制到旧数据
+    save_all_data(); // 先保存数据，避免复制到旧数据
     snprintf(backup_dir, sizeof(backup_dir), // 生成时间戳目录名
-             "backup_%04d%02d%02d_%02d——%02d——%02d",
+             "backup_%04dY%02dM%02dD_%02dH%02dM%02dS",
              tm_buf->tm_year + 1900,
              tm_buf->tm_mon + 1,
              tm_buf->tm_mday,
              tm_buf->tm_hour,
              tm_buf->tm_min,
              tm_buf->tm_sec);
-
+             /*创建备份目录*/
     if (_mkdir(backup_dir) != 0 && errno != EEXIST) {
         printf("创建备份目录失败：%s\n", backup_dir);
         return;
@@ -271,7 +326,7 @@ static void backup_data_to_separate_files(void)
     snprintf(book_path, sizeof(book_path), "%s/book.txt", backup_dir);
     snprintf(record_path, sizeof(record_path), "%s/records.txt", backup_dir);
     snprintf(payment_path, sizeof(payment_path), "%s/payments.txt", backup_dir);
-
+    /*复制数据文件*/
     if (!copy_file_binary("account.txt", account_path) ||
         !copy_file_binary("book.txt", book_path) ||
         !copy_file_binary("records.txt", record_path) ||
@@ -280,6 +335,7 @@ static void backup_data_to_separate_files(void)
         return;
     }
     printf("备份成功。\n");
+    /*打印备份目录位置*/
     if (_getcwd(current_dir, sizeof(current_dir)) != NULL) {
         printf("备份目录位置：%s\\%s\n", current_dir, backup_dir);
     } else {
@@ -358,7 +414,7 @@ static void change_admin_password(void)
     }
     update_account_password(); // 更新当前管理员密码
 }
-
+/*根据用户的选择，执行相应的操作*/
 static void system_maintenance_handle_choice(int choice)
 {
     switch (choice) {

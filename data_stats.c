@@ -405,24 +405,80 @@ static void show_active_readers(int n)
     free(heap);
 }
 static void show_unpopular_books(void){
+    Book *p;
+    int count = 0;
+    int idx;
+    int widths[] = {4, 10, 12, 10, 10, 8, 6, 8};
     if (book_head == NULL || book_count == 0) {
         printf("暂无图书数据。\n");
         return;
     }
     printf("\n========== 滞销图书（借阅次数为0）==========\n");
-    int count = 0;
-    Book *p = book_head;
+    common_update_table_width(&widths[0], "序号");
+    common_update_table_width(&widths[1], "ISBN");
+    common_update_table_width(&widths[2], "书名");
+    common_update_table_width(&widths[3], "作者");
+    common_update_table_width(&widths[4], "出版社");
+    common_update_table_width(&widths[5], "分类");
+    common_update_table_width(&widths[6], "馆藏总数");
+    common_update_table_width(&widths[7], "累计借出次");
+    p = book_head;
     while (p != NULL) {
         if (p->borrow_count == 0) {
-            printf("《%s》  作者：%s  ISBN：%s\n", p->title, p->author, p->isbn);
             count++;
+            common_update_table_width_int(&widths[0], count);
+            common_update_table_width(&widths[1], p->isbn);
+            common_update_table_width(&widths[2], p->title);
+            common_update_table_width(&widths[3], p->author);
+            common_update_table_width(&widths[4], p->publisher);
+            common_update_table_width(&widths[5], book_category_name(p->category));
+            common_update_table_width_int(&widths[6], p->total);
+            common_update_table_width_int(&widths[7], p->borrow_count);
         }
         p = p->next;
     }
-    if (count == 0)
+    if (count == 0) {
         printf("所有图书均被借阅过，无滞销图书。\n");
-    else
-        printf("共 %d 本图书未被借阅。\n", count);
+        printf("==========================================\n");
+        return;
+    }
+    p = book_head;
+    idx = 0;
+    common_table_border(widths, 8, "┌", "┬", "┐");
+    printf("│");
+    common_table_cell("序号", widths[0]);
+    common_table_cell("ISBN", widths[1]);
+    common_table_cell("书名", widths[2]);
+    common_table_cell("作者", widths[3]);
+    common_table_cell("出版社", widths[4]);
+    common_table_cell("分类", widths[5]);
+    common_table_cell("馆藏总数", widths[6]);
+    common_table_cell("累计借出次", widths[7]);
+    printf("\n");
+    common_table_border(widths, 8, "├", "┼", "┤");
+    while (p != NULL) {
+        if (p->borrow_count == 0) {
+            char ix[16];
+            char tot[16], bct[16];
+            const char *row[8];
+            idx++;
+            snprintf(ix, sizeof(ix), "%d", idx);
+            snprintf(tot, sizeof(tot), "%d", p->total);
+            snprintf(bct, sizeof(bct), "%d", p->borrow_count);
+            row[0] = ix;
+            row[1] = p->isbn;
+            row[2] = p->title;
+            row[3] = p->author;
+            row[4] = p->publisher;
+            row[5] = book_category_name(p->category);
+            row[6] = tot;
+            row[7] = bct;
+            common_table_row_wrapped(8, row, widths);
+        }
+        p = p->next;
+    }
+    common_table_border(widths, 8, "└", "┴", "┘");
+    printf("共 %d 本图书未被借阅。\n", count);
     printf("==========================================\n");
 }
 /* 列出全部图书：管理端入口见完整表；基础入口（admin_table=0）只见书目 + 彩色「可借阅 / 暂无可借」 */

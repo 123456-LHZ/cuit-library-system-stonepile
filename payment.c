@@ -4,7 +4,6 @@
 #include "errcodes.h"
 #include "file_io.h"
 #include "globals.h"
-#include "list_utils.h"
 #include "record.h"
 #include <math.h>
 #include <stddef.h>
@@ -12,6 +11,33 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+/* 模拟支付方式：存储 id 与菜单展示名集中维护，避免散落字符串 */
+typedef struct {
+    const char *stored_id;
+    const char *menu_label;
+} PaymentMethodSpec;
+
+static const PaymentMethodSpec g_payment_methods[] = {
+    { PAYMENT_STORE_ID_ALIPAY, "支付宝" },
+    { PAYMENT_STORE_ID_WECHAT, "微信支付" },
+    { PAYMENT_STORE_ID_BANK, "银行卡" },
+};
+#define PAYMENT_METHOD_CHOICE_COUNT ((int)(sizeof(g_payment_methods) / sizeof(g_payment_methods[0])))
+
+const char *payment_method_label_for_stored(const char *stored_id)
+{
+    int i;
+    if (stored_id == NULL || stored_id[0] == '\0') {
+        return "-";
+    }
+    for (i = 0; i < PAYMENT_METHOD_CHOICE_COUNT; i++) {
+        if (strcmp(stored_id, g_payment_methods[i].stored_id) == 0) {
+            return g_payment_methods[i].menu_label;
+        }
+    }
+    return stored_id;
+}
 #ifdef _WIN32
 #include <conio.h>
 #include <windows.h>
@@ -143,7 +169,7 @@ static void print_order_detail(PaymentOrder *order)
     update_table_width(&widths[1], payment_scope_text(order->record_id));
     update_table_width(&widths[1], order->record_id);
     update_table_width(&widths[1], amount_text);
-    update_table_width(&widths[1], order->method);
+    update_table_width(&widths[1], payment_method_label_for_stored(order->method));
     update_table_width(&widths[1], payment_status_text(order->status));
     update_table_width(&widths[1], create_text);
     update_table_width(&widths[1], expire_text);
@@ -154,18 +180,18 @@ static void print_order_detail(PaymentOrder *order)
     printf("\n========== 支付订单信息 ==========\n");
     common_table_border(widths, 2, "┌", "┬", "┐");
     {
-        const char *hrow[] = { "字段", "内容" };
+        const char *hrow[] = { "说明", "当前信息" };
         common_table_row_wrapped(2, hrow, widths);
     }
     common_table_border(widths, 2, "├", "┼", "┤");
     {
         const char *r1[] = { "订单号", order->order_id };
         const char *r2[] = { "用户名", order->username };
-        const char *r3[] = { "账户ID", order->account_id };
+        const char *r3[] = { "账户编号", order->account_id };
         const char *r4[] = { "支付范围", payment_scope_text(order->record_id) };
         const char *r5[] = { "关联记录", order->record_id };
         const char *r6[] = { "支付金额", amount_text };
-        const char *r7[] = { "支付方式", order->method };
+        const char *r7[] = { "支付方式", payment_method_label_for_stored(order->method) };
         const char *r8[] = { "订单状态", payment_status_text(order->status) };
         const char *r9[] = { "创建时间", create_text };
         const char *r10[] = { "过期时间", expire_text };
@@ -203,28 +229,25 @@ static int insert_payment_order(PaymentOrder *order)
 static int choose_payment_method(char *method, size_t method_size)
 {
     int choice = 0;
+    int i;
     if (method == NULL || method_size == 0) {
         return 0;
     }
     printf("请选择模拟支付方式：\n");
-    printf("1. 支付宝\n");
-    printf("2. 微信支付\n");
-    printf("3. 银行卡\n");
-    printf("0. 取消\n");
-    choice = input_int("请选择（0-3）：", 0, 3, "输入错误，请输入0-3。");
-    switch (choice) {
-    case 1:
-        snprintf(method, method_size, "%s", "Alipay");
-        return 1;
-    case 2:
-        snprintf(method, method_size, "%s", "WeChat");
-        return 1;
-    case 3:
-        snprintf(method, method_size, "%s", "BankCard");
-        return 1;
-    default:
-        return 0;
+    for (i = 0; i < PAYMENT_METHOD_CHOICE_COUNT; i++) {
+        printf("%d. %s\n", i + 1, g_payment_methods[i].menu_label);
     }
+    printf("0. 取消\n");
+    {
+        char hint[48];
+        snprintf(hint, sizeof(hint), "请选择（0-%d）：", PAYMENT_METHOD_CHOICE_COUNT);
+        choice = input_int(hint, 0, PAYMENT_METHOD_CHOICE_COUNT, "输入错误，请输入合法选项。");
+    }
+    if (choice >= 1 && choice <= PAYMENT_METHOD_CHOICE_COUNT) {
+        snprintf(method, method_size, "%s", g_payment_methods[choice - 1].stored_id);
+        return 1;
+    }
+    return 0;
 }
 
 static PaymentOrder *create_payment_order(Account *account, const char *record_id, double amount, const char *method)
@@ -355,7 +378,7 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
 #ifdef _WIN32
         printf("1. 确认支付\n");
         printf("2. 取消支付\n");
-        printf("0. 返回\n");
+        printf("0. 返回（待支付订单将自动取消）\n");
         printf("等待输入时会实时刷新剩余时间。\n");
         while (order->status == PAYMENT_PENDING) {
             char remaining_text[32];
@@ -375,6 +398,11 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
                     return ERR_OK;
                 }
                 if (key == '0') {
+                    if (order->status == PAYMENT_PENDING) {
+                        order->status = PAYMENT_CANCELLED;
+                        persist_payment_changes();
+                        printf("已退出支付流程，订单已自动取消，罚款未改变。\n");
+                    }
                     return ERR_OK;
                 }
                 printf("输入错误，请输入 1、2 或 0。\n");
@@ -390,7 +418,7 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
         int choice = 0;
         printf("1. 确认支付\n");
         printf("2. 取消支付\n");
-        printf("0. 返回\n");
+        printf("0. 返回（待支付订单将自动取消）\n");
         choice = input_int("请选择（0-2）：", 0, 2, "输入错误，请输入0-2。");
         payment_refresh_order_status(order);
         if (order->status == PAYMENT_EXPIRED) {
@@ -407,6 +435,11 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
             printf("订单已取消，罚款未改变。\n");
             return ERR_OK;
         case 0:
+            if (order->status == PAYMENT_PENDING) {
+                order->status = PAYMENT_CANCELLED;
+                persist_payment_changes();
+                printf("已退出支付流程，订单已自动取消，罚款未改变。\n");
+            }
             return ERR_OK;
         default:
             break;
@@ -450,7 +483,7 @@ static int print_payable_records(Account *account)
     update_table_width(&widths[3], "书名");
     update_table_width(&widths[4], "借阅时间");
     update_table_width(&widths[5], "归还时间");
-    update_table_width(&widths[6], "状态");
+    update_table_width(&widths[6], "罚款状态");
     update_table_width(&widths[7], "罚款");
     while (record != NULL) {
         if (record->is_returned == 1 && record->fine > 0.0) {
@@ -461,7 +494,7 @@ static int print_payable_records(Account *account)
             update_table_width(&widths[3], record->book ? record->book->title : "未知");
             update_table_width(&widths[4], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
             update_table_width(&widths[5], format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)));
-            update_table_width(&widths[6], "已归还");
+            update_table_width(&widths[6], "待缴纳");
             update_table_width(&widths[7], fine_text);
         }
         record = record->next_account;
@@ -477,7 +510,7 @@ static int print_payable_records(Account *account)
         common_table_cell("书名", widths[3]);
         common_table_cell("借阅时间", widths[4]);
         common_table_cell("归还时间", widths[5]);
-        common_table_cell("状态", widths[6]);
+        common_table_cell("罚款状态", widths[6]);
         common_table_cell("罚款", widths[7]);
         printf("\n");
         common_table_border(widths, 8, "├", "┼", "┤");
@@ -495,7 +528,7 @@ static int print_payable_records(Account *account)
                 row[3] = record->book ? record->book->title : "未知";
                 row[4] = format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text));
                 row[5] = format_time_safe(record->return_time, return_time_text, sizeof(return_time_text));
-                row[6] = "已归还";
+                row[6] = "待缴纳";
                 row[7] = fine_text;
                 common_table_row_wrapped(8, row, widths);
             }
@@ -508,6 +541,52 @@ static int print_payable_records(Account *account)
     }
     printf("====================================\n");
     return count;
+}
+
+/* 全额缴纳等场景：与系统内其它「说明 | 当前信息」风格一致 */
+static void payment_print_payable_summary_table(Account *account, double total)
+{
+    int widths[] = {16, 36};
+    char total_buf[64];
+    char lim[32], cur[32];
+    const char *hdr[] = { "说明", "当前信息" };
+    if (account == NULL) {
+        return;
+    }
+    snprintf(total_buf, sizeof(total_buf), "%.2f 元", total);
+    snprintf(lim, sizeof(lim), "%d", account->borrow_limit);
+    snprintf(cur, sizeof(cur), "%d", account->current_borrow_count);
+
+    update_table_width(&widths[0], hdr[0]);
+    update_table_width(&widths[1], hdr[1]);
+    update_table_width(&widths[0], "用户名");
+    update_table_width(&widths[0], "账户编号");
+    update_table_width(&widths[0], "借阅上限");
+    update_table_width(&widths[0], "当前在借数量");
+    update_table_width(&widths[0], "可缴纳罚款合计");
+    update_table_width(&widths[1], account->username);
+    update_table_width(&widths[1], account->id);
+    update_table_width(&widths[1], lim);
+    update_table_width(&widths[1], cur);
+    update_table_width(&widths[1], total_buf);
+
+    printf("\n========== 罚款缴纳概要 ==========\n");
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *r1[] = { "用户名", account->username };
+        const char *r2[] = { "账户编号", account->id };
+        const char *r3[] = { "借阅上限", lim };
+        const char *r4[] = { "当前在借数量", cur };
+        const char *r5[] = { "可缴纳罚款合计", total_buf };
+        common_table_row_wrapped(2, r1, widths);
+        common_table_row_wrapped(2, r2, widths);
+        common_table_row_wrapped(2, r3, widths);
+        common_table_row_wrapped(2, r4, widths);
+        common_table_row_wrapped(2, r5, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
 }
 
 static BorrowRecord *select_payable_record(Account *account)
@@ -566,7 +645,7 @@ static int pay_all_fines(Account *account)
         printf("当前没有可缴纳罚款。\n");
         return ERR_OK;
     }
-    printf("当前账户可缴纳罚款合计：%.2f 元\n", total);
+    payment_print_payable_summary_table(account, total);
     if (common_confirm_yes_no("确认生成全额支付订单吗？(y/n): ") != 1) {
         printf("已取消全额支付。\n");
         return ERR_OK;
@@ -602,7 +681,7 @@ static int print_payment_order_table(Account *filter_account, int *status_change
     int count = 0;
     int widths[] = {4, 8, 6, 6, 8, 8, 6, 8, 8, 19, 19, 19, 8};
     const char *headers[] = {
-        "序号", "订单号", "用户名", "账户ID", "支付范围", "关联记录", "金额",
+        "序号", "订单号", "用户名", "账户编号", "支付范围", "关联记录", "金额",
         "支付方式", "状态", "创建时间", "过期时间", "支付时间", "剩余时间"
     };
     int i;
@@ -640,7 +719,7 @@ static int print_payment_order_table(Account *filter_account, int *status_change
             update_table_width(&widths[4], payment_scope_text(order->record_id));
             update_table_width(&widths[5], order->record_id);
             update_table_width(&widths[6], amount_text);
-            update_table_width(&widths[7], order->method);
+            update_table_width(&widths[7], payment_method_label_for_stored(order->method));
             update_table_width(&widths[8], payment_status_text(order->status));
             update_table_width(&widths[9], create_text);
             update_table_width(&widths[10], expire_text);
@@ -683,7 +762,7 @@ static int print_payment_order_table(Account *filter_account, int *status_change
             row[4] = payment_scope_text(order->record_id);
             row[5] = order->record_id;
             row[6] = amount_text;
-            row[7] = order->method;
+            row[7] = payment_method_label_for_stored(order->method);
             row[8] = payment_status_text(order->status);
             row[9] = create_text;
             row[10] = expire_text;

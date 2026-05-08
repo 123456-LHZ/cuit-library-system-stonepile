@@ -87,6 +87,7 @@ void main_menu(void)
 /* 程序入口 */
 int main(void)
 {
+    common_init_console_style();
     load_all_data();
     main_menu();
     save_all_data();

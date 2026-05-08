@@ -34,30 +34,199 @@ static double borrow_record_display_fine(const BorrowRecord *record)
     return fine;
 }
 
-static void print_stat_row_text(const char *name, const char *value, const char *unit)
+/* 管理员借阅统计：分块双列表；列宽由调用方统一计算，保证各表竖线对齐 */
+static void borrow_stats_metric_table(const char *section_title, const char **labels, const char **values, int nrows,
+    const int colw[2])
 {
-    printf("║  ");
-    common_print_field(name, 18);
-    printf(" │ ");
-    common_print_field(value, 12);
-    printf(" │ ");
-    common_print_field(unit, 12);
-    printf(" ║\n");
+    int widths[2];
+    const char *hdr[] = { "说明", "当前信息" };
+    int j;
+
+    widths[0] = colw[0];
+    widths[1] = colw[1];
+
+    if (section_title != NULL && section_title[0] != '\0') {
+        printf("\n%s\n", section_title);
+    }
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    for (j = 0; j < nrows; j++) {
+        const char *row2[] = { labels[j], values[j] };
+        common_table_row_wrapped(2, row2, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
 }
 
-static void print_stat_row_int(const char *name, int value, const char *unit)
+static void borrow_stats_measure_columns(int *w0, int *w1, const char **labels, const char **values, int nrows)
 {
-    char value_text[32];
-    snprintf(value_text, sizeof(value_text), "%d", value);
-    print_stat_row_text(name, value_text, unit);
+    int i;
+    for (i = 0; i < nrows; i++) {
+        common_update_table_width(w0, labels[i]);
+        common_update_table_width(w1, values[i]);
+    }
 }
 
-static void print_stat_row_double(const char *name, double value, const char *unit, int precision)
+/* 读者侧概要：列名与账户「说明 | 当前信息」一致（借还确认用） */
+static void borrow_print_reader_context_table(const Account *user, const char *title_banner)
 {
-    char value_text[32];
-    snprintf(value_text, sizeof(value_text), precision == 1 ? "%.1f" : "%.2f", value);
-    print_stat_row_text(name, value_text, unit);
+    int widths[] = {12, 4};
+    char lim[32], cur[32];
+    const char *hdr[] = { "说明", "当前信息" };
+    if (user == NULL) {
+        return;
+    }
+    snprintf(lim, sizeof(lim), "%d", user->borrow_limit);
+    snprintf(cur, sizeof(cur), "%d", user->current_borrow_count);
+
+    common_update_table_width(&widths[0], hdr[0]);
+    common_update_table_width(&widths[1], hdr[1]);
+    common_update_table_width(&widths[0], "用户名");
+    common_update_table_width(&widths[0], "账户编号");
+    common_update_table_width(&widths[0], "借阅上限");
+    common_update_table_width(&widths[0], "当前在借数量");
+    common_update_table_width(&widths[1], user->username);
+    common_update_table_width(&widths[1], user->id);
+    common_update_table_width(&widths[1], lim);
+    common_update_table_width(&widths[1], cur);
+
+    if (title_banner != NULL && title_banner[0] != '\0') {
+        printf("\n%s\n", title_banner);
+    }
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *r1[] = { "用户名", user->username };
+        const char *r2[] = { "账户编号", user->id };
+        const char *r3[] = { "借阅上限", lim };
+        const char *r4[] = { "当前在借数量", cur };
+        common_table_row_wrapped(2, r1, widths);
+        common_table_row_wrapped(2, r2, widths);
+        common_table_row_wrapped(2, r3, widths);
+        common_table_row_wrapped(2, r4, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
 }
+
+/* 三列：关键数量在借/还前后的对照（与图书修改「修改前/后」同类展示） */
+static void borrow_print_impact_table(const Book *book, const Account *user, int is_return,
+    const char *title_banner)
+{
+    int widths[3] = {14, 12, 14};
+    char b_cur[32], b_after[32], u_cur[32], u_after[32];
+    int avail;
+    const char *hdr[3];
+    if (book == NULL || user == NULL) {
+        return;
+    }
+    hdr[0] = "项目";
+    hdr[1] = "当前";
+    hdr[2] = is_return ? "归还成功后" : "借阅成功后";
+
+    avail = book->total - book->borrowed;
+    if (!is_return) {
+        snprintf(b_cur, sizeof(b_cur), "%d", avail);
+        snprintf(b_after, sizeof(b_after), "%d", avail - 1);
+        snprintf(u_cur, sizeof(u_cur), "%d", user->current_borrow_count);
+        snprintf(u_after, sizeof(u_after), "%d", user->current_borrow_count + 1);
+    } else {
+        snprintf(b_cur, sizeof(b_cur), "%d", avail);
+        snprintf(b_after, sizeof(b_after), "%d", avail + 1);
+        snprintf(u_cur, sizeof(u_cur), "%d", user->current_borrow_count);
+        snprintf(u_after, sizeof(u_after), "%d", user->current_borrow_count - 1);
+    }
+
+    common_update_table_width(&widths[0], hdr[0]);
+    common_update_table_width(&widths[1], hdr[1]);
+    common_update_table_width(&widths[2], hdr[2]);
+    common_update_table_width(&widths[0], "图书可借册数");
+    common_update_table_width(&widths[1], b_cur);
+    common_update_table_width(&widths[2], b_after);
+    common_update_table_width(&widths[0], "您的在借册数");
+    common_update_table_width(&widths[1], u_cur);
+    common_update_table_width(&widths[2], u_after);
+
+    if (title_banner != NULL && title_banner[0] != '\0') {
+        printf("\n%s\n", title_banner);
+    }
+    common_table_border(widths, 3, "┌", "┬", "┐");
+    common_table_row_wrapped(3, hdr, widths);
+    common_table_border(widths, 3, "├", "┼", "┤");
+    {
+        const char *r1[] = { "图书可借册数", b_cur, b_after };
+        const char *r2[] = { "您的在借册数", u_cur, u_after };
+        common_table_row_wrapped(3, r1, widths);
+        common_table_row_wrapped(3, r2, widths);
+    }
+    common_table_border(widths, 3, "└", "┴", "┘");
+}
+
+static void borrow_print_return_charge_table(const BorrowRecord *record, double overdue_sec, double fine)
+{
+    int widths[] = {14, 24};
+    char borrow_buf[32];
+    char free_days_buf[32];
+    char held_days_buf[32];
+    char overdue_days_buf[32];
+    char rate_buf[32];
+    char fine_buf[32];
+    const char *hdr[] = { "说明", "当前信息" };
+    int held_days;
+    int overdue_days;
+    time_t now;
+
+    if (record == NULL) {
+        return;
+    }
+    now = time(NULL);
+    held_days = (int)(difftime(now, record->borrow_time) / 86400.0);
+    if (held_days < 0) {
+        held_days = 0;
+    }
+    overdue_days = overdue_sec > 0 ? (int)ceil(overdue_sec / 86400.0) : 0;
+    snprintf(free_days_buf, sizeof(free_days_buf), "%d 天", FREE_DAYS);
+    snprintf(held_days_buf, sizeof(held_days_buf), "%d 天", held_days);
+    snprintf(overdue_days_buf, sizeof(overdue_days_buf), "%d 天", overdue_days);
+    snprintf(rate_buf, sizeof(rate_buf), "%.2f 元/天", (double)FINE_PER_DAY);
+    snprintf(fine_buf, sizeof(fine_buf), "%.2f 元", fine);
+
+    common_update_table_width(&widths[0], hdr[0]);
+    common_update_table_width(&widths[1], hdr[1]);
+    common_update_table_width(&widths[0], "借阅时间");
+    common_update_table_width(&widths[0], "免费借阅期");
+    common_update_table_width(&widths[0], "已借出天数");
+    common_update_table_width(&widths[0], "逾期天数");
+    common_update_table_width(&widths[0], "滞纳金标准");
+    common_update_table_width(&widths[0], "本次归还预计罚款");
+    common_update_table_width(&widths[1], format_time_safe(record->borrow_time, borrow_buf, sizeof(borrow_buf)));
+    common_update_table_width(&widths[1], free_days_buf);
+    common_update_table_width(&widths[1], held_days_buf);
+    common_update_table_width(&widths[1], overdue_days_buf);
+    common_update_table_width(&widths[1], rate_buf);
+    common_update_table_width(&widths[1], fine_buf);
+
+    printf("\n========== 归还计费说明 ==========\n");
+    common_table_border(widths, 2, "┌", "┬", "┐");
+    common_table_row_wrapped(2, hdr, widths);
+    common_table_border(widths, 2, "├", "┼", "┤");
+    {
+        const char *r1[] = { "借阅时间", format_time_safe(record->borrow_time, borrow_buf, sizeof(borrow_buf)) };
+        const char *r2[] = { "免费借阅期", free_days_buf };
+        const char *r3[] = { "已借出天数", held_days_buf };
+        const char *r4[] = { "逾期天数", overdue_days_buf };
+        const char *r5[] = { "滞纳金标准", rate_buf };
+        const char *r6[] = { "本次归还预计罚款", fine_buf };
+        common_table_row_wrapped(2, r1, widths);
+        common_table_row_wrapped(2, r2, widths);
+        common_table_row_wrapped(2, r3, widths);
+        common_table_row_wrapped(2, r4, widths);
+        common_table_row_wrapped(2, r5, widths);
+        common_table_row_wrapped(2, r6, widths);
+    }
+    common_table_border(widths, 2, "└", "┴", "┘");
+}
+
 /* 借阅图书 */
 int borrow_book(const char *isbn){
     int ret;
@@ -88,11 +257,9 @@ int borrow_book(const char *isbn){
         printf("该图书已借阅且未归还\n");
         return ERR_DUPLICATE;
     }
-    printf("准备借阅图书：\n");
-    printf("ISBN: %s\n", book->isbn);
-    printf("书名: %s\n", book->title);
-    printf("作者: %s\n", book->author);
-    printf("当前库存: %d，已借出: %d\n", book->total, book->borrowed);
+    book_print_profile_table(book, "准备借阅图书", 0);
+    borrow_print_reader_context_table(current_user, "当前读者（借阅资格）");
+    borrow_print_impact_table(book, current_user, 0, "借阅影响预览（数量对照）");
     if (common_confirm_yes_no("确认借阅这本书吗？(y/n): ") != 1) {
         printf("已取消借阅。\n");
         return ERR_OK;
@@ -143,10 +310,10 @@ int return_book(const char *isbn){
     overdue_sec = difftime(now, record->borrow_time) - FREE_DAYS * 86400.0;
     if(overdue_sec<0)overdue_sec=0;
     fine = ceil(overdue_sec / 86400.0) * FINE_PER_DAY;
-    printf("准备归还图书：\n");
-    printf("ISBN: %s\n", book->isbn);
-    printf("书名: %s\n", book->title);
-    printf("本次归还预计罚款: %.2f\n", fine);
+    book_print_profile_table(book, "准备归还图书", 0);
+    borrow_print_reader_context_table(current_user, "当前读者（在借概况）");
+    borrow_print_impact_table(book, current_user, 1, "归还影响预览（数量对照）");
+    borrow_print_return_charge_table(record, overdue_sec, fine);
     if (common_confirm_yes_no("确认归还这本书吗？(y/n): ") != 1) {
         printf("已取消归还。\n");
         return ERR_OK;
@@ -517,103 +684,165 @@ int list_overdue_records(void)
 }
 int admin_borrow_stats(void)
 {
-    // ================= 基础数据统计 =================
-    int total_books = 0;           // 图书种数
-    int total_copies = 0;          // 总册数
-    int total_borrowed = 0;        // 当前外借册数
-    int total_readers = 0;         // 普通读者人数
-    int total_records = 0;         // 历史借阅记录总数
-    int current_borrowed = 0;      // 当前在借本数（从账户累加）
-    double total_fines = 0.0;      // 累计罚款
+    int total_books = 0;
+    int total_copies = 0;
+    int total_borrowed = 0;
+    int total_readers = 0;
+    int total_records = 0;
+    int current_borrowed = 0;
+    double total_fines = 0.0;
+    int overdue_count = 0;
+    double total_overdue_days = 0.0;
+    int active_records = 0;
+    int admin_accounts;
+    int available;
+    time_t now;
+    double borrow_rate_pct;
+    double overdue_rate_pct;
+    Book *b;
+    Account *a;
+    BorrowRecord *r;
 
-    // 1. 统计图书信息
-    Book *b = book_head;
-    while (b != NULL) {
+    char val[22][128];
+    const char *lab_a[5];
+    const char *v_a[5];
+    const char *lab_b[3];
+    const char *v_b[3];
+    const char *lab_c[7];
+    const char *v_c[7];
+    const char *lab_d[3];
+    const char *v_d[3];
+    int vi = 0;
+    int colw[2];
+
+    for (b = book_head; b != NULL; b = b->next) {
         total_books++;
         total_copies += b->total;
         total_borrowed += b->borrowed;
-        b = b->next;
     }
 
-    // 2. 统计读者信息
-    Account *a = account_head;
-    while (a != NULL) {
-        current_borrowed += a->current_borrow_count;     // 读者当前在借数量之和
-        total_fines += a->fine;               // 读者账户中已记录的罚款
-        if (a->role == 0) total_readers++;     // 只统计普通读者
-        a = a->next;
+    for (a = account_head; a != NULL; a = a->next) {
+        current_borrowed += a->current_borrow_count;
+        total_fines += a->fine;
+        if (a->role == 0) {
+            total_readers++;
+        }
     }
+    admin_accounts = account_count - total_readers;
 
-    // 3. 统计借阅记录及逾期情况
-    // 3. 增加逾期统计
-    int overdue_count = 0;         // 当前逾期记录数
-    double total_overdue_days = 0; // 累计逾期天数（用于求平均）
-    time_t now = time(NULL);
-    BorrowRecord *r = borrow_record_head;
-    while (r != NULL) {
+    now = time(NULL);
+    for (r = borrow_record_head; r != NULL; r = r->next) {
         total_records++;
         if (r->is_returned == 0) {
             double days = difftime(now, r->borrow_time) / 86400.0;
+            active_records++;
             if (days > FREE_DAYS) {
                 overdue_count++;
                 total_overdue_days += (days - FREE_DAYS);
             }
         }
-        r = r->next;
     }
 
-    // ================= 输出统计报表 =================
+    available = total_copies - total_borrowed;
+    borrow_rate_pct = (total_copies > 0) ? ((double)total_borrowed / (double)total_copies * 100.0) : 0.0;
+    overdue_rate_pct = (active_records > 0) ? ((double)overdue_count / (double)active_records * 100.0) : 0.0;
 
-    printf("\n");
-    // 美化分隔线
-    printf("╔══════════════════ 借阅概览仪表盘 ═══════════════════╗\n");
-    printf("║                                                    ║\n");
+    printf("\n馆藏与借阅运行情况汇总表（管理员专用）\n");
+    printf("说明：以下指标由书目、读者账户与借阅记录实时汇总，统计口径见左列。数据一致性请使用「系统维护」中的「系统健康检查」核对。\n");
 
-    // 表格第一行
-    printf("║  ");
-    common_print_field("指标名称", 18);
-    printf(" │ ");
-    common_print_field("数值", 12);
-    printf(" │ ");
-    common_print_field("单位", 12);
-    printf(" ║\n");
-    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+    snprintf(val[vi++], sizeof(val[0]), "%d 种", total_books);
+    snprintf(val[vi++], sizeof(val[0]), "%d 册", total_copies);
+    snprintf(val[vi++], sizeof(val[0]), "%d 册", total_borrowed);
+    snprintf(val[vi++], sizeof(val[0]), "%d 册", available);
+    snprintf(val[vi++], sizeof(val[0]), "%.1f%%（外借册数 / 馆藏总册数）", borrow_rate_pct);
+    lab_a[0] = "馆藏图书品种数";
+    lab_a[1] = "入藏文献副本总数";
+    lab_a[2] = "当前外借且未归还册数";
+    lab_a[3] = "在架可借阅册数";
+    lab_a[4] = "馆藏外借率";
+    v_a[0] = val[0];
+    v_a[1] = val[1];
+    v_a[2] = val[2];
+    v_a[3] = val[3];
+    v_a[4] = val[4];
 
-    // 用统一的格式输出每一行，使界面非常整洁
-    print_stat_row_int("图书种数", total_books, "种");
-    print_stat_row_int("馆藏总册数", total_copies, "册");
-    print_stat_row_int("当前外借册数", total_borrowed, "册");
-    print_stat_row_int("在馆可借册数", total_copies - total_borrowed, "册");
-    // 增加借阅率
-    print_stat_row_double("图书借阅率", (total_copies > 0) ? ((double)total_borrowed / total_copies * 100.0) : 0.0, "%", 1);
-    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+    snprintf(val[vi++], sizeof(val[0]), "%d 个", account_count);
+    snprintf(val[vi++], sizeof(val[0]), "%d 人", total_readers);
+    snprintf(val[vi++], sizeof(val[0]), "%d 个", admin_accounts);
+    lab_b[0] = "系统注册账户总数";
+    lab_b[1] = "其中普通读者账户数";
+    lab_b[2] = "其中管理员账户数";
+    v_b[0] = val[5];
+    v_b[1] = val[6];
+    v_b[2] = val[7];
 
-    print_stat_row_int("注册账户总数", account_count, "个");
-    print_stat_row_int("普通读者人数", total_readers, "人");
-    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
+    snprintf(val[vi++], sizeof(val[0]), "%d 笔", total_records);
+    snprintf(val[vi++], sizeof(val[0]), "%d 笔", active_records);
+    snprintf(val[vi++], sizeof(val[0]), "%d 册", total_borrowed);
+    snprintf(val[vi++], sizeof(val[0]), "%d 册", current_borrowed);
+    snprintf(val[vi++], sizeof(val[0]),
+             "%d 天（自借阅日起算的免责期；期满后按日计滞纳金，详见借阅规则）",
+             FREE_DAYS);
+    snprintf(val[vi++], sizeof(val[0]), "%d 笔", overdue_count);
+    snprintf(val[vi++], sizeof(val[0]), "%.1f%%（逾期未还笔数 / 未归还总笔数）", overdue_rate_pct);
+    lab_c[0] = "历史借阅累计笔数（含已归还）";
+    lab_c[1] = "当前未归还借阅笔数";
+    lab_c[2] = "书目模块汇总外借册数";
+    lab_c[3] = "读者账户汇总在借册数";
+    lab_c[4] = "允许借阅期限（免责期）";
+    lab_c[5] = "已超过允许期限仍未归还笔数";
+    lab_c[6] = "逾期未还占未归还笔数比例";
+    v_c[0] = val[8];
+    v_c[1] = val[9];
+    v_c[2] = val[10];
+    v_c[3] = val[11];
+    v_c[4] = val[12];
+    v_c[5] = val[13];
+    v_c[6] = val[14];
 
-    print_stat_row_int("历史借阅记录", total_records, "条");
-    print_stat_row_int("当前在借本数", current_borrowed, "本");
-    print_stat_row_int("当前逾期未还", overdue_count, "本");
-    // 增加逾期率
-    print_stat_row_double("当前逾期率", (current_borrowed > 0) ? ((double)overdue_count / current_borrowed * 100.0) : 0.0, "%", 1);
-    printf("║  ──────────────────┼──────────────┼────────────── ║\n");
-
-    print_stat_row_double("累计罚款总额", total_fines, "元", 2);
+    snprintf(val[vi++], sizeof(val[0]), "%.2f 元（人民币，各账户余额之和）", total_fines);
     if (total_readers > 0) {
-        print_stat_row_double("人均在借数量", (double)current_borrowed / total_readers, "本", 2);
+        snprintf(val[vi++], sizeof(val[0]), "%.2f 册（当前在借 / 普通读者人数）", (double)current_borrowed / (double)total_readers);
+    } else {
+        snprintf(val[vi++], sizeof(val[0]), "不适用（系统中无普通读者账户）");
     }
-    // 增加平均逾期天数
     if (overdue_count > 0) {
-        print_stat_row_double("平均逾期天数", total_overdue_days / overdue_count, "天", 1);
+        snprintf(val[vi++], sizeof(val[0]), "%.1f 天（超出免责期后的日数之平均）", total_overdue_days / (double)overdue_count);
+    } else {
+        snprintf(val[vi++], sizeof(val[0]), "暂无（当前无逾期未还记录）");
     }
-    printf("║                                                    ║\n");
+    lab_d[0] = "读者账户待缴罚款余额合计";
+    lab_d[1] = "普通读者人均在借册数";
+    lab_d[2] = "逾期未还笔均超期天数";
+    v_d[0] = val[15];
+    v_d[1] = val[16];
+    v_d[2] = val[17];
 
-    // 数据一致性检查
-    if (total_borrowed != current_borrowed) {
-        printf("║  *提示：图书外借数与读者在借数不一致，请核对数据     ║\n");
+    colw[0] = 0;
+    colw[1] = 0;
+    common_update_table_width(&colw[0], "说明");
+    common_update_table_width(&colw[1], "当前信息");
+    borrow_stats_measure_columns(&colw[0], &colw[1], lab_a, v_a, 5);
+    borrow_stats_measure_columns(&colw[0], &colw[1], lab_b, v_b, 3);
+    borrow_stats_measure_columns(&colw[0], &colw[1], lab_c, v_c, 7);
+    borrow_stats_measure_columns(&colw[0], &colw[1], lab_d, v_d, 3);
+    if (colw[0] < 34) {
+        colw[0] = 34;
     }
-    printf("╚════════════════════════════════════════════════════╝\n");
+    if (colw[1] < 46) {
+        colw[1] = 46;
+    }
+
+    borrow_stats_metric_table("【一、馆藏与流通】", lab_a, v_a, 5, colw);
+    borrow_stats_metric_table("【二、读者与账户】", lab_b, v_b, 3, colw);
+    borrow_stats_metric_table("【三、借阅业务与逾期】", lab_c, v_c, 7, colw);
+    borrow_stats_metric_table("【四、罚款与强度指标】", lab_d, v_d, 3, colw);
+
+    if (total_borrowed != current_borrowed || active_records != total_borrowed) {
+        printf("\n");
+        common_print_warning(
+            "提示：交叉校验未通过时，请以「系统维护 → 系统健康检查」的检测结果为准，并核对书目、读者与借阅记录数据。");
+    }
 
     return ERR_OK;
 }
@@ -676,7 +905,7 @@ int admin_borrow_menu(void)
 
     while (1) {
         common_print_title("管理员借阅管理");
-        common_print_menu_item(1, "查看借阅统计报表");
+        common_print_menu_item(1, "借阅与馆藏数据一览");
         common_print_menu_item(2, "查看逾期未还排行");
         common_print_menu_item(3, "查看所有借阅记录");
         common_print_menu_item(4, "查看借阅记录按图书");

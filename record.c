@@ -1,7 +1,6 @@
 #include "record.h"
 #include "globals.h"
 #include "errcodes.h"
-#include "list_utils.h"
 #include "common.h"
 #include <stdio.h>
 #include <time.h>
@@ -10,6 +9,7 @@
 #include <stdlib.h>
 #include <math.h>
 void overdue_array_sort_by_fine_desc(void);
+/*快速排序，按照罚款金额从高到低排序*/
 static void quickSort(OverdueItem *a, int left, int right)
 {
     if (left >= right)

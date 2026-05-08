@@ -4,13 +4,11 @@
 #include "book.h"
 #include "record.h"
 #include "payment.h"
-#include "list_utils.h"
 #include "common.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
-#include <stdbool.h>
 #include <ctype.h>
 #include <limits.h>
 #include <float.h>
@@ -796,10 +794,9 @@ void program_release_heap_memory(void)
 
     for (ac = account_head; ac != NULL; ac = ac_next) {
         ac_next = ac->next;
-        if (!account_is_builtin_default(ac)) {
-            free(ac);
-        }
+        free(ac);
     }
+    account_notify_accounts_heap_freed();
     account_head = NULL;
     account_count = 0;
     current_user = NULL;

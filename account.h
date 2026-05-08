@@ -13,6 +13,8 @@ int update_account_password(void); //修改账户密码
 Account* find_account_by_username(const char *username); //按用户名查找账户
 Account* find_account_by_id(const char *id); //按ID查找账户
 int account_is_builtin_default(const Account *account);
+/** 释放账户链表后调用，避免指向已 free 的内置默认管理员指针悬挂。 */
+void account_notify_accounts_heap_freed(void);
 int update_account_info(Account *account); //修改账户信息
 int delete_account(Account *account); //删除账户
 int list_accounts(void); //列出所有账户
