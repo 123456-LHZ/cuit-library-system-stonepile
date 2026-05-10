@@ -12,10 +12,15 @@
 #include <string.h>
 #include <time.h>
 
+/*
+ * 罚款支付：维护支付订单双向链表，提供控制台菜单（模拟支付、单条/全额缴罚款、订单列表）。
+ * 订单落盘与其它数据一并由 save_all_data 统一保存；超时订单在展示或刷新时改为已过期。
+ */
+
 /* 模拟支付方式：存储 id 与菜单展示名集中维护，避免散落字符串 */
 typedef struct {
-    const char *stored_id;
-    const char *menu_label;
+    const char *stored_id;//存储 id(内部数据使用)
+    const char *menu_label;//菜单展示名(用户界面显示)
 } PaymentMethodSpec;
 
 static const PaymentMethodSpec g_payment_methods[] = {
@@ -24,30 +29,32 @@ static const PaymentMethodSpec g_payment_methods[] = {
     { PAYMENT_STORE_ID_BANK, "银行卡" },
 };
 #define PAYMENT_METHOD_CHOICE_COUNT ((int)(sizeof(g_payment_methods) / sizeof(g_payment_methods[0])))
-
+/*返回支付方式的标签(用户界面显示)*/
 const char *payment_method_label_for_stored(const char *stored_id)
 {
     int i;
     if (stored_id == NULL || stored_id[0] == '\0') {
-        return "-";
+        return "-";//如果存储 id 为空，则返回"-"
     }
+    /*找到对应的支付方式(用户界面显示)*/
     for (i = 0; i < PAYMENT_METHOD_CHOICE_COUNT; i++) {
         if (strcmp(stored_id, g_payment_methods[i].stored_id) == 0) {
             return g_payment_methods[i].menu_label;
         }
     }
+    /* 历史数据或未知标识：无对应中文名则原样显示 stored_id */
     return stored_id;
 }
 #ifdef _WIN32
 #include <conio.h>
 #include <windows.h>
 #endif
-/*控制金额的精度，保留两位小数*/
+/* 将金额中的微小浮点误差抹平：小于半分钱视为 0，便于罚款加减后与展示一致 */
 static double normalize_amount(double value)
 {
     return fabs(value) < 0.005 ? 0.0 : value;
 }
-/*设置支付订单的下一个ID*/
+/*设置支付订单的下一个ID（保证不为负数）*/
 void payment_set_next_id(int next_id)
 {
     payment_next_id = next_id < 0 ? 0 : next_id;
@@ -68,10 +75,10 @@ const char *payment_status_text(int status)
         return "未知";
     }
 }
-/*返回支付范围的文本(使用记录ID)*/
+/* record_id 为 "ALL"（去空白后）表示全额订单，否则为单条记录；NULL 视为单条 */
 static const char *payment_scope_text(const char *record_id)
 {
-    char buf[sizeof(((PaymentOrder *)0)->record_id)];
+    char buf[sizeof(((PaymentOrder *)0)->record_id) + 1];
     if (record_id == NULL) {
         return "单条记录";
     }
@@ -79,9 +86,9 @@ static const char *payment_scope_text(const char *record_id)
     common_trim_inplace(buf);
     return (strcmp(buf, "ALL") == 0) ? "全部欠款" : "单条记录";
 }
-
+/* 前向声明：供 format_remaining_time_text 调用，定义在 persist_payment_changes 之后 */
 static long payment_remaining_seconds(PaymentOrder *order);
-
+/* 按终端显示宽度累加列宽，供 common_table_* 对齐 */
 static void update_table_width(int *width, const char *text)
 {
     int display_width;
@@ -93,7 +100,7 @@ static void update_table_width(int *width, const char *text)
         *width = display_width;
     }
 }
-
+/* 写入两位小数字符串到 buffer，禁止越界 */
 static void format_payment_amount(double amount, char *buffer, size_t buffer_size)
 {
     if (buffer == NULL || buffer_size == 0) {
@@ -101,9 +108,10 @@ static void format_payment_amount(double amount, char *buffer, size_t buffer_siz
     }
     snprintf(buffer, buffer_size, "%.2f", amount);
 }
-
+/*格式化剩余时间（只在支付订单状态为待支付时显示）*/
 static void format_remaining_time_text(PaymentOrder *order, char *buffer, size_t buffer_size)
 {
+    /*设置接受剩余时间的变量*/
     long remaining;
     long minutes;
     long seconds;
@@ -114,7 +122,7 @@ static void format_remaining_time_text(PaymentOrder *order, char *buffer, size_t
         snprintf(buffer, buffer_size, "-");
         return;
     }
-    remaining = payment_remaining_seconds(order);
+    remaining = payment_remaining_seconds(order);//计算剩余时间
     minutes = remaining / 60;
     seconds = remaining % 60;
     snprintf(buffer, buffer_size, "%ld分%02ld秒", minutes, seconds);
@@ -130,11 +138,12 @@ void payment_refresh_order_status(PaymentOrder *order)
     }
 }
 
+/* 订单或账户罚款变更后统一落盘 */
 static void persist_payment_changes(void)
 {
     save_all_data();
 }
-
+/* 待支付：返回距 expire_time 的剩余秒数；非待支付或已到期则返回 0 */
 static long payment_remaining_seconds(PaymentOrder *order)
 {
     long remaining = 0;
@@ -142,16 +151,16 @@ static long payment_remaining_seconds(PaymentOrder *order)
         return 0;
     }
     remaining = (long)difftime(order->expire_time, time(NULL));
-    return remaining > 0 ? remaining : 0;
+    return remaining > 0 ? remaining : 0;//如果剩余时间大于0，则返回剩余时间，否则返回0
 }
-
+/*打印支付订单详情*/
 static void print_order_detail(PaymentOrder *order)
 {
-    char create_text[32];
-    char expire_text[32];
-    char paid_text[32];
-    char amount_text[48];
-    char remaining_text[32];
+    char create_text[32];//创建时间
+    char expire_text[32];//过期时间
+    char paid_text[32];//支付时间
+    char amount_text[48];//支付金额
+    char remaining_text[32];//剩余时间
     int widths[] = {8, 24};
     if (order == NULL) {
         return;
@@ -212,7 +221,7 @@ static void print_order_detail(PaymentOrder *order)
     }
     common_table_border(widths, 2, "└", "┴", "┘");
 }
-
+/* 头插双向链表 payment_order_head，并递增 payment_order_count */
 static int insert_payment_order(PaymentOrder *order)
 {
     if (order == NULL) {
@@ -225,7 +234,7 @@ static int insert_payment_order(PaymentOrder *order)
     payment_order_count++;
     return ERR_OK;
 }
-
+/*选择支付方式（输出支付方式菜单）*/
 static int choose_payment_method(char *method, size_t method_size)
 {
     int choice = 0;
@@ -249,7 +258,7 @@ static int choose_payment_method(char *method, size_t method_size)
     }
     return 0;
 }
-
+/* 分配订单、生成 P****** 订单号、写基本信息并插入链表；失败则回滚 payment_next_id 与内存 */
 static PaymentOrder *create_payment_order(Account *account, const char *record_id, double amount, const char *method)
 {
     PaymentOrder *order = NULL;
@@ -283,7 +292,7 @@ static PaymentOrder *create_payment_order(Account *account, const char *record_i
     persist_payment_changes();
     return order;
 }
-
+/* trim record_id 后按 id 查找，且必须属于 account，防止串用他人记录 */
 static BorrowRecord *find_record_by_id_for_account(Account *account, const char *record_id)
 {
     char key[sizeof(((BorrowRecord *)0)->id)];
@@ -302,7 +311,7 @@ static BorrowRecord *find_record_by_id_for_account(Account *account, const char 
     }
     return record;
 }
-
+/* 单条支付完成：账户总罚款减去本条，该记录罚款清零 */
 static void apply_record_payment(Account *account, BorrowRecord *record)
 {
     if (account == NULL || record == NULL || record->fine <= 0.0) {
@@ -311,7 +320,7 @@ static void apply_record_payment(Account *account, BorrowRecord *record)
     account->fine = normalize_amount(account->fine - record->fine);
     record->fine = 0.0;
 }
-
+/* 全额订单：将所有已归还且仍欠罚款的记录清零，并清空账户汇总罚款 */
 static void apply_all_payment(Account *account)
 {
     BorrowRecord *record = NULL;
@@ -328,6 +337,7 @@ static void apply_all_payment(Account *account)
     account->fine = 0.0;
 }
 
+/* 校验订单未过期；按 record_id 为 ALL 或单条应用罚款，置已支付并持久化 */
 static int finish_payment_order(PaymentOrder *order, Account *account)
 {
     BorrowRecord *record = NULL;
@@ -361,6 +371,10 @@ static int finish_payment_order(PaymentOrder *order, Account *account)
     return ERR_OK;
 }
 
+/*
+ * 待支付订单交互：重复打印详情直至过期或非待支付。
+ * Windows 下每秒刷新剩余时间并支持键盘即时选择；其它平台用菜单一次性输入。
+ */
 static int handle_order_interaction(PaymentOrder *order, Account *account)
 {
     if (order == NULL || account == NULL) {
@@ -448,6 +462,7 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
     }
 }
 
+/* 汇总该账户所有「已归还且罚款>0」的待缴金额，用于菜单展示与全额订单 */
 static double account_payable_fine(Account *account)
 {
     double total = 0.0;
@@ -465,6 +480,7 @@ static double account_payable_fine(Account *account)
     return total;
 }
 
+/* 打印可缴罚款表格，返回符合条件的记录条数（无则表体为空） */
 static int print_payable_records(Account *account)
 {
     int count = 0;
@@ -589,6 +605,7 @@ static void payment_print_payable_summary_table(Account *account, double total)
     common_table_border(widths, 2, "└", "┴", "┘");
 }
 
+/* 在可缴列表中按序号选择一条记录；0 取消，无记录返回 NULL */
 static BorrowRecord *select_payable_record(Account *account)
 {
     int choice = 0;
@@ -615,6 +632,7 @@ static BorrowRecord *select_payable_record(Account *account)
     return NULL;
 }
 
+/* 菜单入口：选一条待缴记录 → 选支付方式 → 创建订单并进入支付交互 */
 static int pay_one_record(Account *account)
 {
     char method[20] = {0};
@@ -636,6 +654,7 @@ static int pay_one_record(Account *account)
     return handle_order_interaction(order, account);
 }
 
+/* 订单 record_id 固定为 "ALL"，支付成功后 apply_all_payment 一次清账 */
 static int pay_all_fines(Account *account)
 {
     char method[20] = {0};
@@ -675,6 +694,10 @@ static PaymentOrder *payment_order_list_tail(PaymentOrder *head)
     return p;
 }
 
+/*
+ * 从链表尾向头打印订单表（与插入顺序相反展示时序一致）。
+ * filter_account 非 NULL 时只显示该账户；若某单由待支付变为过期则置 *status_changed。
+ */
 static int print_payment_order_table(Account *filter_account, int *status_changed)
 {
     PaymentOrder *order;
@@ -776,6 +799,7 @@ static int print_payment_order_table(Account *filter_account, int *status_change
     return count;
 }
 
+/* 当前登录用户查看自己的订单列表，若有订单刚过期则保存 */
 int list_my_payment_orders(void)
 {
     Account *account = account_get_current_user();
@@ -797,6 +821,7 @@ int list_my_payment_orders(void)
     return ERR_OK;
 }
 
+/* 管理员或全局视角：不传账户过滤，列出全部订单 */
 int list_all_payment_orders(void)
 {
     int status_changed = 0;
@@ -812,6 +837,7 @@ int list_all_payment_orders(void)
     return ERR_OK;
 }
 
+/* 已登录用户的罚款支付主菜单循环 */
 int payment_menu(void)
 {
     Account *account = account_get_current_user();
