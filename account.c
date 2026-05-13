@@ -1,7 +1,10 @@
+/*
+ * 模块：账户与权限
+ * 说明：注册登录、会话、管理员对账户的维护；内置 ID 与哈希/主链表一致更新。
+ */
 #include "account.h"
 #include "data.h"
 #include "common.h"
-#include "errcodes.h"
 #include "globals.h"
 #include <stdio.h>
 #include <string.h>
@@ -40,11 +43,11 @@ static int input_int_cancelable(const char *prompt,//提示信息
     long value;//输入的整数值
     //如果输出值为空，则返回错误
     if (out_value == NULL) {
-        return -1;
+        return ERR_PARAM;
     }
     while (1) {
         if (input_string_ex(prompt, line, sizeof(line), 1, "读取输入失败。") <= 0) {
-            return -1;//读取输入失败
+            return ERR_PARAM;
         }
         if (line[0] == '\0') {
             return 0;//排除空的字符串（直接回车可取消）
@@ -59,7 +62,7 @@ static int input_int_cancelable(const char *prompt,//提示信息
              (endptr != NULL && *endptr != '\0') ||//字符串里有其他非数字的字符
               value < min || value > max//输入值不在范围内（min和max为输入值的限制）
             ) {
-            printf("输入错误，请输入%d-%d之间的整数；直接回车可取消。\n", min, max);
+            common_style_println(COMMON_STYLE_WARNING, "输入错误，请输入%d-%d之间的整数；直接回车可取消。", min, max);
             continue;
         }
         *out_value = (int)value;//将输入值转换为整数并赋值给输出值
@@ -74,11 +77,11 @@ static int input_float_cancelable(const char *prompt, double min, double max, do
     double value;//输入的浮点数值
 
     if (out_value == NULL) {//如果输出值为空，则返回错误
-        return -1;//返回错误
+        return ERR_PARAM;
     }
     while (1) {
         if (input_string_ex(prompt, line, sizeof(line), 1, "读取输入失败。") <= 0) {
-            return -1;//读取输入失败
+            return ERR_PARAM;
         }
         if (line[0] == '\0') {
             return 0;//排除空的字符串（直接回车可取消）
@@ -93,7 +96,7 @@ static int input_float_cancelable(const char *prompt, double min, double max, do
              (endptr != NULL && *endptr != '\0') ||//字符串里有其他非数字的字符
               value < min || value > max//输入值不在范围内（min和max为输入值的限制）
             ) {
-            printf("输入错误，请输入有效数字；直接回车可取消。\n");
+            common_style_println(COMMON_STYLE_WARNING, "输入错误，请输入有效数字；直接回车可取消。");
             continue;
         }
         *out_value = value;
@@ -253,7 +256,7 @@ int account_check_permission(Account *account, int required_role)
 {
     ensure_account_initialized();
     if (account == NULL) {
-        return ERR_NOT_FOUND;
+        return ERR_NOT_LOGIN;
     }
     switch (required_role) {
     case 0:
@@ -338,7 +341,7 @@ int register_account(void)
         return ERR_INVALID_ACCOUNT;
     }
     if (find_account_by_username(acc->username) != NULL) {
-        printf("用户名已存在。\n");
+        common_style_println(COMMON_STYLE_WARNING, "用户名已存在。");
         free(acc);
         return ERR_DUPLICATE;
     }
@@ -380,20 +383,20 @@ int login_account(void)
     while (1) {
         printf("=================登录=================\n");
         if (!input_account_data(new_account)) {
-            printf("取消登录\n");
+            common_style_println(COMMON_STYLE_HINT, "取消登录");
             free(new_account);
             return ERR_INVALID_ACCOUNT;
         }
         found = find_account_by_username(new_account->username);
         if (found == NULL) {
-            printf("未找到用户，请重新输入用户名或注册新用户\n");
+            common_style_println(COMMON_STYLE_WARNING, "未找到用户，请重新输入用户名或注册新用户");
             continue;
         }
         if (strcmp(new_account->password, found->password) != 0) {
-            printf("密码错误，请重新输入密码\n");
+            common_style_println(COMMON_STYLE_WARNING, "密码错误，请重新输入密码");
             continue;
         }
-        printf("登录成功,欢迎用户%s\n", new_account->username);
+        common_style_println(COMMON_STYLE_SUCCESS, "登录成功，欢迎用户 %s", new_account->username);
         current_user = found;
         account_banner_session_ok = 1;
         free(new_account);
@@ -453,18 +456,19 @@ void account_print_menu_session_row(void)
 {
     const int width = 70;
     char user_show[48];
-    const char *RST = common_color_reset();
 
     ensure_account_initialized();
-    printf("%s║%s  ", common_color_title(), RST);
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║");
+    common_style_end();
+    printf("  ");
     if (!account_banner_session_ok || current_user == NULL) {
         const char *msg = "尚未登录，请从主菜单「登录 / 账户」进入并完成登录。";
-        printf("%s", common_color_hint());
+        common_style_begin(COMMON_STYLE_HINT);
         common_print_field(msg, width);
-        printf("%s", RST);
+        common_style_end();
     } else {
         const char *role_txt = current_user->role == 1 ? "管理员" : "读者";
-        const char *role_col = current_user->role == 1 ? common_color_warning() : common_color_success();
         int u = 0;
         account_username_display_short(current_user->username, 7, user_show, sizeof(user_show));
         printf("账户名：");
@@ -473,11 +477,16 @@ void account_print_menu_session_row(void)
         u += common_display_width(user_show);
         printf("    权限：");
         u += common_display_width("    权限：");
-        printf("%s%s%s", role_col, role_txt, RST);
+        common_style_begin(current_user->role == 1 ? COMMON_STYLE_WARNING : COMMON_STYLE_SUCCESS);
+        printf("%s", role_txt);
+        common_style_end();
         u += common_display_width(role_txt);
         account_session_pad_to_width(u, width);
     }
-    printf("  %s║%s\n", common_color_title(), RST);
+    printf("  ");
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║\n");
+    common_style_end();
 }
 /* 修改当前用户密码 */
 int update_account_password(void)
@@ -488,22 +497,22 @@ int update_account_password(void)
     char confirm_pwd[50];
     int phase = 0;
     if (current_user == NULL) {
-        printf("请先登录。\n");
+        common_style_println(COMMON_STYLE_WARNING, "请先登录。");
         return ERR_PERMISSION;
     }
     /*循环输入旧密码*/
     while (1) {
         if (phase == 0) {
             if (input_string_ex("请输入旧密码（直接回车可取消）: ", old_pwd, sizeof(old_pwd), 1, "读取输入失败。") <= 0) {
-                printf("输入取消或失败。\n");
+                common_style_println(COMMON_STYLE_HINT, "输入取消或失败。");
                 return ERR_INVALID_ACCOUNT;
             }
             if (old_pwd[0] == '\0') {
-                printf("取消修改密码。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改密码。");
                 return ERR_OK;
             }
             if (strcmp(current_user->password, old_pwd) != 0) {
-                printf("旧密码错误。请重新输入旧密码\n");
+                common_style_println(COMMON_STYLE_WARNING, "旧密码错误。请重新输入旧密码");
                 continue;
             }
             phase = 1;
@@ -514,33 +523,33 @@ int update_account_password(void)
     /*循环输入新密码*/
     while (1) {
         if (input_string_ex("请输入新密码（直接回车可取消）: ", new_pwd, sizeof(new_pwd), 1, "读取输入失败。") <= 0) {
-            printf("输入取消。\n");
+            common_style_println(COMMON_STYLE_HINT, "输入取消。");
             return ERR_INVALID_ACCOUNT;
         }
         if (new_pwd[0] == '\0') {
-            printf("取消修改密码。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消修改密码。");
             return ERR_OK;
         }
         if (strcmp(new_pwd, current_user->password) == 0) {
-            printf("新密码不能与旧密码相同。\n");
+            common_style_println(COMMON_STYLE_WARNING, "新密码不能与旧密码相同。");
             continue;
         }
         if (input_string_ex("请再次输入新密码（直接回车可取消）: ", confirm_pwd, sizeof(confirm_pwd), 1, "读取输入失败。") <= 0) {
-            printf("输入取消。\n");
+            common_style_println(COMMON_STYLE_HINT, "输入取消。");
             return ERR_INVALID_ACCOUNT;
         }
         if (confirm_pwd[0] == '\0') {
-            printf("取消修改密码。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消修改密码。");
             return ERR_OK;
         }
         if (strcmp(new_pwd, confirm_pwd) != 0) {
-            printf("两次输入的密码不一致。\n");
+            common_style_println(COMMON_STYLE_WARNING, "两次输入的密码不一致。");
             continue;
         }
         break;
     }
     snprintf(current_user->password, sizeof(current_user->password), "%s", new_pwd);
-    printf("密码修改成功。\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "密码修改成功。");
     return ERR_OK;
 }
 
@@ -759,29 +768,29 @@ int update_account_info(Account *account)
             char old_username_key[sizeof(account->username)];
             if (input_string_ex("请输入新的用户名（直接回车可取消）：", new_username, sizeof(new_username), 1, "读取输入失败。") <= 0
                 || new_username[0] == '\0') {
-                printf("取消修改用户名。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改用户名。");
                 break;
             }
             common_trim_inplace(new_username);
             if (new_username[0] == '\0') {
-                printf("用户名不能为空。\n");
+                common_style_println(COMMON_STYLE_ERROR, "用户名不能为空。");
                 break;
             }
             snprintf(old_username_key, sizeof(old_username_key), "%s", account->username);
             common_trim_inplace(old_username_key);
             if (strcmp(old_username_key, new_username) == 0) {
-                printf("用户名未改变。\n");
+                common_style_println(COMMON_STYLE_HINT, "用户名未改变。");
                 break;
             }
             if (find_account_by_username(new_username) != NULL) {
-                printf("用户名已存在。\n");
+                common_style_println(COMMON_STYLE_WARNING, "用户名已存在。");
                 break;
             }
             {
                 int hidx = hash_bucket_index(old_username_key, HASH_BUCKET_COUNT);
                 if (common_slist_remove_node((void **)&account_buckets[hidx], account,
                         offsetof(Account, prev_hash), offsetof(Account, next_hash)) == 0) {
-                    printf("内部错误：无法从用户名索引中移除旧项。\n");
+                    common_style_println(COMMON_STYLE_ERROR, "内部错误：无法从用户名索引中移除旧项。");
                     break;
                 }
             }
@@ -792,17 +801,17 @@ int update_account_info(Account *account)
                 snprintf(account->username, sizeof(account->username), "%s", old_username_key);
                 (void)common_hash_push_front((void **)account_buckets, HASH_BUCKET_COUNT, account->username, account,
                         offsetof(Account, prev_hash), offsetof(Account, next_hash));
-                printf("用户名索引更新失败（内存不足），已恢复原名。\n");
+                common_style_println(COMMON_STYLE_ERROR, "用户名索引更新失败（内存不足），已恢复原名。");
                 break;
             }
-            printf("用户名已更新（查找索引已同步）。\n");
+            common_style_println(COMMON_STYLE_SUCCESS, "用户名已更新（查找索引已同步）。");
             break;
         }
         case 2: {
             char new_password[sizeof(account->password)];
             if (input_string_ex("请输入新的密码（直接回车可取消）：", new_password, sizeof(new_password), 1, "读取输入失败。") <= 0
                 || new_password[0] == '\0') {
-                printf("取消修改密码。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改密码。");
                 break;
             }
             snprintf(account->password, sizeof(account->password), "%s", new_password);
@@ -811,7 +820,7 @@ int update_account_info(Account *account)
         case 3: {
             int value;
             if (input_int_cancelable("请输入权限（0-1）（0表示普通读者，1表示管理员；直接回车可取消）：", 0, 1, &value) <= 0) {
-                printf("取消修改角色。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改角色。");
                 break;
             }
             account->role = value;
@@ -820,7 +829,7 @@ int update_account_info(Account *account)
         case 4: {
             int value;
             if (input_int_cancelable("请输入新的借书总次数（直接回车可取消）：", 0, 1000000000, &value) <= 0) {
-                printf("取消修改借书总次数。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改借书总次数。");
                 break;
             }
             account->total_borrow_count = value;
@@ -829,7 +838,7 @@ int update_account_info(Account *account)
         case 5: {
             int value;
             if (input_int_cancelable("请输入当前在借数量（直接回车可取消）：", 0, 1000000000, &value) <= 0) {
-                printf("取消修改当前在借数量。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改当前在借数量。");
                 break;
             }
             account->current_borrow_count = value;
@@ -838,7 +847,7 @@ int update_account_info(Account *account)
         case 6: {
             int value;
             if (input_int_cancelable("请输入借阅上限（直接回车可取消）：", 1, 1000000000, &value) <= 0) {
-                printf("取消修改借阅上限。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改借阅上限。");
                 break;
             }
             account->borrow_limit = value;
@@ -847,7 +856,7 @@ int update_account_info(Account *account)
         case 7: {
             double value;
             if (input_float_cancelable("请输入新的罚款金额（直接回车可取消）：", 0.0, 1000000000.0, &value) <= 0) {
-                printf("取消修改罚款金额。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消修改罚款金额。");
                 break;
             }
             account->fine = value;
@@ -954,7 +963,7 @@ int list_accounts(void)
 {
     ensure_account_initialized();
     if (account_head == NULL) {
-        printf("（暂无账户）\n");
+        common_style_println(COMMON_STYLE_HINT, "（暂无账户）");
         return ERR_NOT_FOUND;
     }
     Account *current = account_head;
@@ -1020,7 +1029,7 @@ int list_accounts(void)
         current = current->next;
     }
     common_table_border(widths, 9, "└", "┴", "┘");
-    printf("共 %d 个账户\n", count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 个账户", count);
     return ERR_OK;
 }
 /* 选择按用户名或编号查找账户 */
@@ -1034,12 +1043,12 @@ static Account *select_find_account_type(void)
             char username[30];
             if (input_string_ex("请输入要查找的账户的用户名（直接回车可取消）：", username, sizeof(username), 1, "读取输入失败。") <= 0
                 || username[0] == '\0') {
-                printf("取消查找账户。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消查找账户。");
                 return NULL;
             }
             Account *account = find_account_by_username(username);
             if (account == NULL) {
-                printf("未找到账户，请重新输入。\n");
+                common_style_println(COMMON_STYLE_WARNING, "未找到账户，请重新输入。");
                 continue;
             }
             return account;
@@ -1048,21 +1057,21 @@ static Account *select_find_account_type(void)
             char id[30];
             if (input_string_ex("请输入要查找的账户的id（直接回车可取消）：", id, sizeof(id), 1, "读取输入失败。") <= 0
                 || id[0] == '\0') {
-                printf("取消查找账户。\n");
+                common_style_println(COMMON_STYLE_HINT, "取消查找账户。");
                 return NULL;
             }
             Account *account = find_account_by_id(id);
             if (account == NULL) {
-                printf("未找到账户，请重新输入。\n");
+                common_style_println(COMMON_STYLE_WARNING, "未找到账户，请重新输入。");
                 continue;
             }
             return account;
         }
         case 0:
-            printf("退出查找账户。\n");
+            common_style_println(COMMON_STYLE_HINT, "退出查找账户。");
             return NULL;
         default:
-            printf("输入错误，请重新输入。\n");
+            common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
             continue;
         }
     }
@@ -1101,13 +1110,18 @@ static void account_admin_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     default:
-        printf("输入错误，请重新输入。\n");
+        common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
         common_wait_for_continue(NULL);
         break;
     }
 }
 
-/* 管理员账户子菜单 */
+/*************************************************
+  Function:       account_admin_menu（内部）
+  Description:   登录且为管理员时进入：查找/改/删账户、列全部；选 0 返回上一级。
+  Called By:     account_admin_operation_menu
+  Return:        ERR_OK 或 ERR_PERMISSION
+*************************************************/
 static int account_admin_menu(void)
 {
     ensure_account_initialized();
@@ -1133,12 +1147,21 @@ static int account_admin_menu(void)
     }
 }
 
+/*************************************************
+  Function:       account_admin_operation_menu
+  Description:   暴露给主程序的「账户管理员操作」入口，内部转调 account_admin_menu。
+  Return:        同 account_admin_menu
+*************************************************/
 int account_admin_operation_menu(void)
 {
     return account_admin_menu();
 }
 
-/* 账户管理主菜单 */
+/*************************************************
+  Function:       account_menu
+  Description:   读者侧账户菜单：注册、登录、登出、改密；与管理员子菜单分离。
+  Calls:         register_account, login_account, logout_account, update_account_password 等
+*************************************************/
 void account_menu(void)
 {
     ensure_account_initialized();
@@ -1186,7 +1209,7 @@ void account_menu(void)
         case 0:
             return;
         default:
-            printf("输入错误，请重新输入。\n");
+            common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
             continue;
         }
     }

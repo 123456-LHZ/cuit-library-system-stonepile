@@ -104,43 +104,6 @@
                 "clear": true
             },
             "problemMatcher": []
-        },
-        {
-            "type": "cppbuild",
-            "label": "C/C++: gcc.exe 生成活动文件",
-            "command": "gcc",
-            "args": [
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-fdiagnostics-color=always",
-                "-g",
-                "${workspaceFolder}/main.c",
-                "${workspaceFolder}/book.c",
-                "${workspaceFolder}/common.c",
-                "${workspaceFolder}/globals.c",
-                "${workspaceFolder}/account.c",
-                "${workspaceFolder}/borrow.c",
-                "${workspaceFolder}/record.c",
-                "${workspaceFolder}/file_io.c",
-                "${workspaceFolder}/data_stats.c",
-                "${workspaceFolder}/system_maintenance.c",
-                "${workspaceFolder}/payment.c",
-                "-lm",
-                "-o",
-                "${workspaceFolder}/main.exe"
-            ],
-            "options": {
-                "cwd": "${workspaceFolder}"
-            },
-            "problemMatcher": [
-                "$gcc"
-            ],
-            "group": {
-                "kind": "build",
-                "isDefault": false
-            },
-            "detail": "与「build main.c with gcc」相同：编译整个工程，避免只对单文件链接报错。"
         }
     ]
 }

@@ -1,3 +1,8 @@
+/*
+ * 模块：文本持久化与堆释放
+ * 说明：固定宽度字段读写各实体文件；load_all_data / save_all_data 为总入口；
+ *       program_release_heap_memory 逆序释放链表并清空哈希桶。
+ */
 #include "file_io.h"
 #include "globals.h"
 #include "account.h"
@@ -193,9 +198,9 @@ static void load_account_data(void){
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open account.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open account.txt: %s", err_msg);
         } else {
-            printf("Failed to open account.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open account.txt, errno=%d", errno);
         }
         return;
     }
@@ -281,9 +286,9 @@ static void load_book_data(void){
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open book.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open book.txt: %s", err_msg);
         } else {
-            printf("Failed to open book.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open book.txt, errno=%d", errno);
         }
         return;
     }
@@ -370,9 +375,9 @@ static void load_record_data(void)
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open records.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open records.txt: %s", err_msg);
         } else {
-            printf("Failed to open records.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open records.txt, errno=%d", errno);
         }
         return;
     }
@@ -474,7 +479,8 @@ static void load_record_data(void)
         Account *acc = find_account_by_id(account_id_buf); // 通过记录中的账户ID关联账户
         Book *book = find_book_by_isbn(book_isbn_buf);     // 通过记录中的ISBN关联图书
         if (acc == NULL || book == NULL) {
-            printf("警告：借阅记录 %s 关联的账户 %s 或图书 %s 不存在，已跳过。\n",
+            common_style_println(COMMON_STYLE_WARNING,
+                   "警告：借阅记录 %s 关联的账户 %s 或图书 %s 不存在，已跳过。",
                    rec->id, account_id_buf, book_isbn_buf);
             free(rec);
             continue;
@@ -602,9 +608,9 @@ static void save_account_data(void){
     if(fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open account.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open account.txt: %s", err_msg);
         } else {
-            printf("Failed to open account.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open account.txt, errno=%d", errno);
         }
         return;
     }
@@ -622,7 +628,7 @@ static void save_account_data(void){
                     acc->fine,
                     acc->role,
                     acc->current_borrow_count) < 0) {
-            printf("Failed to write account.txt\n");
+            common_style_println(COMMON_STYLE_ERROR, "Failed to write account.txt");
             break;
         }
         acc = acc->prev;
@@ -636,9 +642,9 @@ static void save_book_data(void)
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open book.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open book.txt: %s", err_msg);
         } else {
-            printf("Failed to open book.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open book.txt, errno=%d", errno);
         }
         return;
     }
@@ -656,7 +662,7 @@ static void save_book_data(void)
             !write_int_field(fp, book->borrowed, 6) ||
             !write_int_field(fp, book->borrow_count, 6) ||
             fputc('\n', fp) == EOF) {
-            printf("Failed to write book.txt or field width overflowed\n");
+            common_style_println(COMMON_STYLE_ERROR, "Failed to write book.txt or field width overflowed");
             break;
         }
         book = book->prev;
@@ -670,9 +676,9 @@ static void save_record_data(void)
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open records.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open records.txt: %s", err_msg);
         } else {
-            printf("Failed to open records.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open records.txt, errno=%d", errno);
         }
         return;
     }
@@ -691,7 +697,7 @@ static void save_record_data(void)
             !write_int_field(fp, rec->is_returned, 2) ||
             !write_double_field(fp, rec->fine, 10) ||
             fputc('\n', fp) == EOF) {
-            printf("Failed to write records.txt or field width overflowed\n");
+            common_style_println(COMMON_STYLE_ERROR, "Failed to write records.txt or field width overflowed");
             break;
         }
         rec = rec->prev;
@@ -706,9 +712,9 @@ static void save_payment_order_data(void)
     if (fp == NULL) {
         char err_msg[128] = {0};
         if (strerror_s(err_msg, sizeof(err_msg), errno) == 0) {
-            printf("Failed to open payments.txt: %s\n", err_msg);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open payments.txt: %s", err_msg);
         } else {
-            printf("Failed to open payments.txt, errno=%d\n", errno);
+            common_style_println(COMMON_STYLE_ERROR, "Failed to open payments.txt, errno=%d", errno);
         }
         return;
     }
@@ -732,7 +738,7 @@ static void save_payment_order_data(void)
             fputc(' ', fp) == EOF ||
             !write_time_field(fp, order->paid_time, 20) ||
             fputc('\n', fp) == EOF) {
-            printf("Failed to write payments.txt\n");
+            common_style_println(COMMON_STYLE_ERROR, "Failed to write payments.txt");
             break;
         }
         order = order->prev;
@@ -740,7 +746,12 @@ static void save_payment_order_data(void)
     fclose(fp);
 }
 
-/* 对外统一加载入口：按账户→图书→借阅记录顺序执行，且仅加载一次。 */
+/*************************************************
+  Function:       load_all_data
+  Description:   启动时一次性从磁盘加载账户、图书、借阅、支付订单到内存结构。
+  Calls:         load_account_data, load_book_data, load_record_data, load_payment_order_data
+  Return:        void（重复调用被静态标志忽略）
+*************************************************/
 void load_all_data(void)
 {
     static int already_loaded = 0;
@@ -753,7 +764,11 @@ void load_all_data(void)
     load_payment_order_data();
     already_loaded = 1;
 }
-/* 对外统一保存入口（当前预留，待后续实现具体保存逻辑）。 */
+/*************************************************
+  Function:       save_all_data
+  Description:   退出前将内存中账户、图书、借阅、支付订单写回对应文本文件。
+  Calls:         save_account_data, save_book_data, save_record_data, save_payment_order_data
+*************************************************/
 void save_all_data(void)
 {
     save_account_data();
@@ -762,6 +777,13 @@ void save_all_data(void)
     save_payment_order_data();
 }
 
+/*************************************************
+  Function:       program_release_heap_memory
+  Description:   释放订单/借阅/图书/账户链表结点及逾期数组，复位全局计数与桶表；
+                 并通知 Account 模块内置指针，避免悬挂引用。
+  Calls:         overdue_array_free, account_notify_accounts_heap_freed, free, memset
+  Others:        退出路径调用；勿在 load 之前重复调用导致悬空指针被使用。
+*************************************************/
 void program_release_heap_memory(void)
 {
     PaymentOrder *po, *po_next;

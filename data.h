@@ -1,5 +1,11 @@
 #pragma once
+
+/*
+ * 模块：核心业务数据结构
+ * 说明：图书、账户、借阅、支付订单及分类/状态枚举；与 globals 中链表头、哈希桶共同构成内存库。
+ */
 #include <time.h>
+
 /* 图书分类（用于检索与展示；未录入或非法值时可视为未分类） */
 typedef enum {
 	BOOK_CAT_UNKNOWN = 0,

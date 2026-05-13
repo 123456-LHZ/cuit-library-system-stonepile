@@ -1,3 +1,7 @@
+/*
+ * 模块：图书资源
+ * 说明：入库、修改、删除、关键字检索及管理端/读者端列表；与 book_buckets、book_head 同步。
+ */
 
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +11,6 @@
 #include "book.h"
 #include "globals.h"
 #include "common.h"
-#include "errcodes.h"
 #include "account.h"
 typedef struct book_score{
     Book *book;
@@ -292,7 +295,7 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
         while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
             endptr++;
         if (endptr == buffer || (endptr != NULL && *endptr != '\0') || cat < (long)BOOK_CAT_LITERATURE || cat > (long)BOOK_CAT_OTHER) {
-            printf("分类请输入 1-7 之间的整数。\n");
+        common_style_println(COMMON_STYLE_WARNING, "分类请输入 1-7 之间的整数。");
             return 0;
         }
         book->category = (BookCategory)cat;
@@ -304,7 +307,7 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
         while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
             endptr++;
         if (endptr == buffer || (endptr != NULL && *endptr != '\0') || qty <= 0 || qty > 1000000000L) {
-            printf("数量必须为正整数，请重新输入。\n");
+            common_style_println(COMMON_STYLE_WARNING, "数量必须为正整数，请重新输入。");
             return 0;
         }
         book->total = (int)qty;
@@ -342,7 +345,7 @@ static int book_reinput_one_field(Book *book, int step)
             continue;
         }
         if (step == 0 && book->isbn[0] == '\0') {
-            printf("书号不能为空，请重新输入。\n");
+            common_style_println(COMMON_STYLE_ERROR, "书号不能为空，请重新输入。");
             continue;
         }
         return 1;
@@ -381,7 +384,7 @@ static int book_confirm_or_revise_before_add(Book *book)
             continue;
         }
         if (!book_reinput_one_field(book, field - 1)) {
-            printf("已取消该项修改。\n");
+            common_style_println(COMMON_STYLE_HINT, "已取消该项修改。");
         }
     }
 }
@@ -533,7 +536,7 @@ int add_book(const Book *new_book){
             exist->total += new_book->total;
             return ERR_OK;
     }else{
-        printf("检测到 ISBN 相同但书目信息不同，请对照下表后选择操作。\n");
+        common_style_println(COMMON_STYLE_WARNING, "检测到 ISBN 相同但书目信息不同，请对照下表后选择操作。");
         book_print_old_new_compare_table(exist, new_book);
         int confirm = common_confirm_yes_no("是否覆盖信息？(y/n)\n（输入1覆盖信息并累加库存，输入2不覆盖信息但添加数量，其他输入不覆盖信息且不添加数量）: ");
         if (confirm == 1) {
@@ -544,11 +547,11 @@ int add_book(const Book *new_book){
             exist->total += new_book->total;
             return ERR_OK;
         }else if(confirm == 2){
-            printf("图书信息保留旧信息，新图书信息未添加，添加图书的数量为%d\n",new_book->total);
+            common_style_println(COMMON_STYLE_SUCCESS, "图书信息保留旧信息，新图书信息未添加，添加图书的数量为%d", new_book->total);
             exist->total += new_book->total;
             return ERR_OK;
         }else{
-            printf("图书信息保留旧信息，图书数量未添加\n");
+            common_style_println(COMMON_STYLE_HINT, "图书信息保留旧信息，图书数量未添加");
             return ERR_INVALID_BOOK;
         }
     }
@@ -594,33 +597,33 @@ int update_book(const char *isbn){
                 char new_title[sizeof(draft.title)];
                 if (input_string_ex("请输入新的书名（直接回车可取消）: ", new_title, sizeof(new_title), 1, "读取输入失败。") <= 0
                     || new_title[0] == '\0') {
-                    printf("取消修改书名。\n");
+                    common_style_println(COMMON_STYLE_HINT, "取消修改书名。");
                     break;
                 }
                 snprintf(draft.title, sizeof(draft.title), "%s", new_title);
-                printf("（草稿）书名已改为：%s\n", draft.title);
+                common_style_println(COMMON_STYLE_SUCCESS, "（草稿）书名已改为：%s", draft.title);
                 break;
             }
             case 2: {
                 char new_author[sizeof(draft.author)];
                 if (input_string_ex("请输入新的作者（直接回车可取消）: ", new_author, sizeof(new_author), 1, "读取输入失败。") <= 0
                     || new_author[0] == '\0') {
-                    printf("取消修改作者。\n");
+                    common_style_println(COMMON_STYLE_HINT, "取消修改作者。");
                     break;
                 }
                 snprintf(draft.author, sizeof(draft.author), "%s", new_author);
-                printf("（草稿）作者已改为：%s\n", draft.author);
+                common_style_println(COMMON_STYLE_SUCCESS, "（草稿）作者已改为：%s", draft.author);
                 break;
             }
             case 3: {
                 char new_publisher[sizeof(draft.publisher)];
                 if (input_string_ex("请输入新的出版社（直接回车可取消）: ", new_publisher, sizeof(new_publisher), 1, "读取输入失败。") <= 0
                     || new_publisher[0] == '\0') {
-                    printf("取消修改出版社。\n");
+                    common_style_println(COMMON_STYLE_HINT, "取消修改出版社。");
                     break;
                 }
                 snprintf(draft.publisher, sizeof(draft.publisher), "%s", new_publisher);
-                printf("（草稿）出版社已改为：%s\n", draft.publisher);
+                common_style_println(COMMON_STYLE_SUCCESS, "（草稿）出版社已改为：%s", draft.publisher);
                 break;
             }
             case 4: {
@@ -639,7 +642,7 @@ int update_book(const char *isbn){
                     "请输入分类编号（1-7）: ",
                     category_text, sizeof(category_text), 1, "读取输入失败。") <= 0
                     || category_text[0] == '\0') {
-                    printf("取消修改分类。\n");
+                    common_style_println(COMMON_STYLE_HINT, "取消修改分类。");
                     break;
                 }
                 c = strtol(category_text, &endptr, 10);
@@ -648,11 +651,11 @@ int update_book(const char *isbn){
                 }
                 if (endptr == category_text || (endptr != NULL && *endptr != '\0')
                     || c < (int)BOOK_CAT_LITERATURE || c > (int)BOOK_CAT_OTHER) {
-                    printf("请输入1-7之间的整数。\n");
+                    common_style_println(COMMON_STYLE_WARNING, "请输入1-7之间的整数。");
                     break;
                 }
                 draft.category = (BookCategory)c;
-                printf("（草稿）分类已改为：%s\n", book_category_name(draft.category));
+                common_style_println(COMMON_STYLE_SUCCESS, "（草稿）分类已改为：%s", book_category_name(draft.category));
                 break;
             }
             case 0:
@@ -691,7 +694,7 @@ int delete_book(const char *isbn){
     book_print_profile_table(target, "=== 确认删除以下图书 ===", 0);
     int confirm = common_confirm_yes_no("确定要删除这本书吗？(y/n): ");
     if (confirm != 1) {
-        printf("已取消删除。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消删除。");
         return ERR_OK;
     }
 
@@ -709,22 +712,22 @@ int delete_book(const char *isbn){
     free(target);
     if (book_count > 0)
         book_count--;
-    printf("图书删除成功。\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "图书删除成功。");
     return ERR_OK;
 }//删除图书
 /* 按关键字搜索图书 */
 int search_book_by_keyword(const char *keyword, int admin_table){
     if(keyword==NULL || keyword[0]=='\0' || strspn(keyword, " \t\r\n") == strlen(keyword)) {
-        printf("关键字不能为空。\n");
+        common_style_println(COMMON_STYLE_ERROR, "关键字不能为空。");
         return ERR_PARAM;
     }
     if(book_count==0){
-        printf("暂无图书。\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无图书。");
         return ERR_NOT_FOUND;
     }
     BookScore *book_scores = (BookScore*)malloc(book_count*sizeof(BookScore));
     if (book_scores == NULL) {
-        printf("内存不足，无法完成搜索。\n");
+        common_style_println(COMMON_STYLE_ERROR, "内存不足，无法完成搜索。");
         return ERR_MEMORY;
     }
     Book* p=book_head;
@@ -739,7 +742,7 @@ int search_book_by_keyword(const char *keyword, int admin_table){
         p=p->next;
     }
     if(index==0){
-        printf("未找到匹配的图书。\n");
+        common_style_println(COMMON_STYLE_WARNING, "未找到匹配的图书。");
         free(book_scores);
         return ERR_NOT_FOUND;
     }
@@ -855,12 +858,18 @@ int search_book_by_keyword(const char *keyword, int admin_table){
     }
     common_table_border(widths, ncols, "└", "┴", "┘");
     if (admin_view)
-        printf("共 %d 本图书\n", index);
+        common_style_println(COMMON_STYLE_HINT, "共 %d 本图书", index);
     else {
-        printf("共 %d 本图书。\n", index);
-        printf("图例：%s可借阅%s = 当前在馆尚有可借册；%s暂无可借%s = 当前无在馆可借。\n",
-               common_color_success(), common_color_reset(),
-               common_color_error(), common_color_reset());
+        common_style_println(COMMON_STYLE_HINT, "共 %d 本图书。", index);
+        printf("图例：");
+        common_style_begin(COMMON_STYLE_SUCCESS);
+        printf("可借阅");
+        common_style_end();
+        printf(" = 当前在馆尚有可借册；");
+        common_style_begin(COMMON_STYLE_ERROR);
+        printf("暂无可借");
+        common_style_end();
+        printf(" = 当前无在馆可借。\n");
     }
     free(book_scores);
     return ERR_OK;
@@ -874,20 +883,21 @@ static void book_admin_handle_choice(int choice)
         printf("请输入新图书的信息（在ISBN（书号）处直接回车可取消）：\n");
         Book new_book;
         if (input_book_data(&new_book) == 0) {
-            printf("取消增加图书。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消增加图书。");
             common_wait_for_continue(NULL);
             break;
         }
         if (!book_confirm_or_revise_before_add(&new_book)) {
-            printf("已取消入库。\n");
+            common_style_println(COMMON_STYLE_HINT, "已取消入库。");
             common_wait_for_continue(NULL);
             break;
         }
         int result = add_book(&new_book);
-        if (result == ERR_OK)
+        if (result == ERR_OK) {
             common_print_success("增加图书成功。");
-        else
-            printf("%s增加图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
+        } else {
+            common_style_println(COMMON_STYLE_ERROR, "增加图书失败（错误码 %d）。", result);
+        }
         common_wait_for_continue(NULL);
         break;
     }
@@ -895,7 +905,7 @@ static void book_admin_handle_choice(int choice)
         printf("请输入要修改的图书的ISBN（直接回车可取消操作）：\n");
         if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
             || isbn[0] == '\0') {
-            printf("取消修改图书。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消修改图书。");
             common_wait_for_continue(NULL);
             break;
         }
@@ -903,7 +913,7 @@ static void book_admin_handle_choice(int choice)
         if (result == ERR_NOT_FOUND) {
             common_print_warning("未找到该ISBN的图书。");
         } else if (result != ERR_OK) {
-            printf("%s修改图书遇到问题（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
+            common_style_println(COMMON_STYLE_ERROR, "修改图书遇到问题（错误码 %d）。", result);
         }
         common_wait_for_continue(NULL);
         break;
@@ -911,19 +921,20 @@ static void book_admin_handle_choice(int choice)
     case 3: {
         printf("请输入要删除的图书的ISBN（书号）（直接回车可取消操作）：\n");
         if (input_string_ex("ISBN（书号）: ", isbn, sizeof(isbn), 1, "ISBN不能为空。") <= 0 || isbn[0] == '\0') {
-            printf("取消删除图书。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消删除图书。");
             common_wait_for_continue(NULL);
             break;
         }
         int result = delete_book(isbn);
-        if (result == ERR_OK)
+        if (result == ERR_OK) {
             common_print_success("删除图书成功。");
-        else if (result == ERR_BORROWED)
+        } else if (result == ERR_BORROWED) {
             common_print_warning("该图书有借出记录，无法删除。");
-        else if (result == ERR_NOT_FOUND)
+        } else if (result == ERR_NOT_FOUND) {
             common_print_warning("未找到该ISBN的图书。");
-        else
-            printf("%s删除图书失败（错误码 %d）。%s\n", common_color_error(), result, common_color_reset());
+        } else {
+            common_style_println(COMMON_STYLE_ERROR, "删除图书失败（错误码 %d）。", result);
+        }
         common_wait_for_continue(NULL);
         break;
     }
@@ -931,13 +942,13 @@ static void book_admin_handle_choice(int choice)
         printf("请输入要查找的图书的ISBN（直接回车可取消操作）：\n");
         if (input_string_ex("ISBN: ", isbn, sizeof(isbn), 1, "读取输入失败，请重试。") <= 0
             || isbn[0] == '\0') {
-            printf("取消查找图书。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消查找图书。");
             common_wait_for_continue(NULL);
             break;
         }
         Book *result = find_book_by_isbn(isbn);
         if (result == NULL)
-            printf("未找到图书。\n");
+            common_style_println(COMMON_STYLE_WARNING, "未找到图书。");
         else {
             book_print_profile_table(result, "图书信息如下", 0);
         }
@@ -946,7 +957,7 @@ static void book_admin_handle_choice(int choice)
     }
     case 5: {
         int count = list_books(1);
-        printf("共%d本图书。\n", count);
+        common_style_println(COMMON_STYLE_HINT, "共%d本图书。", count);
         common_wait_for_continue(NULL);
         break;
     }
@@ -954,7 +965,7 @@ static void book_admin_handle_choice(int choice)
         printf("请输入搜索关键字（可输入多个词，用空格分隔；直接回车可取消）：\n");
         if (input_string_ex("关键字: ", keyword, sizeof(keyword), 1, "读取输入失败，请重试。") <= 0
             || keyword[0] == '\0') {
-            printf("取消关键字搜索。\n");
+            common_style_println(COMMON_STYLE_HINT, "取消关键字搜索。");
             common_wait_for_continue(NULL);
             break;
         }
@@ -963,13 +974,17 @@ static void book_admin_handle_choice(int choice)
         break;
     }
     default:
-        printf("输入错误，请重新输入。\n");
+        common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
         common_wait_for_continue(NULL);
         break;
     }
 }
 
-/* 图书管理菜单 */
+/*************************************************
+  Function:       book_menu
+  Description:   管理员图书 CRUD、检索与列表；无管理员权限时返回 ERR_PERMISSION。
+  Return:        循环内多为 ERR_OK；无权为 ERR_PERMISSION
+*************************************************/
 int book_menu(void)
 {
     Account *user = account_get_current_user();
@@ -992,7 +1007,7 @@ int book_menu(void)
         common_print_menu_tip("馆藏与编目维护；删除前请确认无外借。查找单本可看到完整馆藏数字。[0]=退出");
         choice = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
         if (choice == 0) {
-            printf("退出图书资源管理。\n");
+            common_style_println(COMMON_STYLE_HINT, "退出图书资源管理。");
             return ERR_OK;
         }
         book_admin_handle_choice(choice);

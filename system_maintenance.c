@@ -1,10 +1,13 @@
+/*
+ * 模块：系统维护
+ * 说明：链表完整性自检、（若有）备份恢复等面向管理员的运维菜单。
+ */
 #include "system_maintenance.h"
 #include "data.h"
 #include "globals.h"
 #include "account.h"
 #include "record.h"
 #include "common.h"
-#include "errcodes.h"
 #include "file_io.h"
 #include <stdio.h>
 #include <time.h>
@@ -300,11 +303,11 @@ static void backup_data_to_separate_files(void)
     time_t now = time(NULL);
     struct tm *tm_buf = localtime(&now);
     if (tm_buf == NULL) {
-        printf("获取系统时间失败，无法执行备份。\n");
+        common_style_println(COMMON_STYLE_ERROR, "获取系统时间失败，无法执行备份。");
         return;//如果获取系统时间失败，则直接返回
     }
     if (common_confirm_yes_no("确认现在创建数据备份文件吗？(y/n): ") != 1) {
-        printf("已取消备份。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消备份。");
         return;
     }
     save_all_data(); // 先保存数据，避免复制到旧数据
@@ -318,7 +321,7 @@ static void backup_data_to_separate_files(void)
              tm_buf->tm_sec);
              /*创建备份目录*/
     if (_mkdir(backup_dir) != 0 && errno != EEXIST) {
-        printf("创建备份目录失败：%s\n", backup_dir);
+        common_style_println(COMMON_STYLE_ERROR, "创建备份目录失败：%s", backup_dir);
         return;
     }
     /* 拼接每个备份文件的目标路径。 */
@@ -331,17 +334,17 @@ static void backup_data_to_separate_files(void)
         !copy_file_binary("book.txt", book_path) ||
         !copy_file_binary("records.txt", record_path) ||
         !copy_file_binary("payments.txt", payment_path)) {
-        printf("备份失败：复制数据文件时出错。\n");
+        common_style_println(COMMON_STYLE_ERROR, "备份失败：复制数据文件时出错。");
         return;
     }
-    printf("备份成功。\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "备份成功。");
     /*打印备份目录位置*/
     if (_getcwd(current_dir, sizeof(current_dir)) != NULL) {
-        printf("备份目录位置：%s\\%s\n", current_dir, backup_dir);
+        common_style_println(COMMON_STYLE_HINT, "备份目录位置：%s\\%s", current_dir, backup_dir);
     } else {
-        printf("备份目录位置：当前程序运行目录下的 %s\n", backup_dir);
+        common_style_println(COMMON_STYLE_HINT, "备份目录位置：当前程序运行目录下的 %s", backup_dir);
     }
-    printf("已生成备份文件：\n");
+    common_style_println(COMMON_STYLE_HINT, "已生成备份文件：");
     printf("1. %s\n", account_path);
     printf("2. %s\n", book_path);
     printf("3. %s\n", record_path);
@@ -352,7 +355,7 @@ static void cleanup_returned_records(void)
 {
     int confirm = common_confirm_yes_no("确认清理所有已归还的借阅记录？此操作不可恢复！(y/n): ");
     if (confirm != 1) {
-        printf("已取消清理操作。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消清理操作。");
         return;
     }
     BorrowRecord *current_record = borrow_record_head; // 当前遍历节点
@@ -398,7 +401,7 @@ static void cleanup_returned_records(void)
         }
         current_record = next_record;
     }
-    printf("已清理 %d 条已归还记录。\n", removed);
+    common_style_println(COMMON_STYLE_SUCCESS, "已清理 %d 条已归还记录。", removed);
 }
 /* ==================== 4. 修改管理员密码 ==================== */
 static void change_admin_password(void)
@@ -435,13 +438,17 @@ static void system_maintenance_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     default:
-        printf("输入错误，请重新输入。\n");
+        common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
         common_wait_for_continue(NULL);
         break;
     }
 }
 
-/* ==================== 主菜单 ==================== */
+/*************************************************
+  Function:       system_maintenance_menu
+  Description:   系统维护：健康检查、备份、清理已归还记录、改管理员密码。
+  Others:         需管理员登录；无权限时提示并返回。
+*************************************************/
 void system_maintenance_menu(void)
 {
     Account *user = account_get_current_user();

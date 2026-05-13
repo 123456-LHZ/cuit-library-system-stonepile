@@ -1,6 +1,10 @@
 #pragma once
 #include "data.h"
 #include "errcodes.h"
+
+/*
+ * 模块：图书资源（CRUD、检索、管理端菜单）
+ */
 const char *book_category_name(BookCategory c);
 void book_print_profile_table(const Book *book, const char *title_banner, int incoming_preview);
 int book_isbn_match(const void *node, const void *key);

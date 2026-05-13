@@ -1,6 +1,9 @@
 #pragma once
 #include "data.h"
 
+/*
+ * 模块：支付订单（模拟支付、订单列表、过期刷新）
+ */
 #define PAYMENT_EXPIRE_SECONDS 300
 
 /* 写入订单与 payments.txt 的支付方式标识（须与历史数据一致） */

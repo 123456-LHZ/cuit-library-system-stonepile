@@ -1,6 +1,10 @@
 #pragma once
 #include "data.h"
 #include "errcodes.h"
+
+/*
+ * 模块：账户（登录注册、权限、管理员账户子菜单）
+ */
 int account_check_permission(Account* account,int required_role);
 int check_account_status(Account* account,int role);
 Account* account_get_current_user(void);

@@ -1,6 +1,9 @@
+/*
+ * 模块：借阅流程
+ * 说明：读者借还、个人记录；管理员全量/条件查询、逾期、统计子菜单。
+ */
 #include "borrow.h"
 #include "data.h"
-#include "errcodes.h"
 #include "book.h"
 #include "record.h"
 #include "account.h"
@@ -241,32 +244,32 @@ int borrow_book(const char *isbn){
     }
     Book* book = find_book_by_isbn(isbn);
     if(book==NULL){
-        printf("图书不存在\n");
+        common_style_println(COMMON_STYLE_ERROR, "图书不存在");
         return ERR_BOOK_NOT_FOUND;
     }
     if(book->total<=book->borrowed){
-        printf("图书库存不足\n");
+        common_style_println(COMMON_STYLE_ERROR, "图书库存不足");
         return ERR_BOOK_NOT_ENOUGH;
     }
     if(current_user->current_borrow_count>=current_user->borrow_limit){
-        printf("当前借阅数量达到限制\n");
+        common_style_println(COMMON_STYLE_WARNING, "当前借阅数量达到限制");
         return ERR_BORROW_LIMIT_REACHED;
     }
     exist = find_borrow_record(book,current_user);
     if(exist!=NULL){
-        printf("该图书已借阅且未归还\n");
+        common_style_println(COMMON_STYLE_WARNING, "该图书已借阅且未归还");
         return ERR_DUPLICATE;
     }
     book_print_profile_table(book, "准备借阅图书", 0);
     borrow_print_reader_context_table(current_user, "当前读者（借阅资格）");
     borrow_print_impact_table(book, current_user, 0, "借阅影响预览（数量对照）");
     if (common_confirm_yes_no("确认借阅这本书吗？(y/n): ") != 1) {
-        printf("已取消借阅。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消借阅。");
         return ERR_OK;
     }
     BorrowRecord* record = (BorrowRecord*)malloc(sizeof(BorrowRecord));
     if(record==NULL){
-        printf("内存分配失败\n");
+        common_style_println(COMMON_STYLE_ERROR, "内存分配失败");
         return ERR_MEMORY;
     }
     record->book = book;
@@ -276,7 +279,7 @@ int borrow_book(const char *isbn){
         free(record);
         return ret;
     }
-    printf("借阅成功\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "借阅成功");
     return ERR_OK;
 }
 /* 归还图书 */
@@ -288,22 +291,22 @@ int return_book(const char *isbn){
     double overdue_sec;
     double fine;
     if(isbn==NULL||isbn[0]=='\0'){
-        printf("图书ISBN不能为空\n");
+        common_style_println(COMMON_STYLE_ERROR, "图书ISBN不能为空");
         return ERR_PARAM;
     }
     current_user = account_get_current_user();
     if(current_user==NULL){
-        printf("还未登录，请先登录\n");
+        common_style_println(COMMON_STYLE_WARNING, "还未登录，请先登录");
         return ERR_NOT_LOGIN;
     }
     Book* book = find_book_by_isbn(isbn);
     if(book==NULL){
-        printf("图书不存在\n");
+        common_style_println(COMMON_STYLE_ERROR, "图书不存在");
         return ERR_BOOK_NOT_FOUND;
     }
     record = find_borrow_record(book,current_user);
     if(record==NULL){
-        printf("未找到该图书的在借记录\n");
+        common_style_println(COMMON_STYLE_ERROR, "未找到该图书的在借记录");
         return ERR_NOT_FOUND;
     }
     now = time(NULL);
@@ -315,27 +318,27 @@ int return_book(const char *isbn){
     borrow_print_impact_table(book, current_user, 1, "归还影响预览（数量对照）");
     borrow_print_return_charge_table(record, overdue_sec, fine);
     if (common_confirm_yes_no("确认归还这本书吗？(y/n): ") != 1) {
-        printf("已取消归还。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消归还。");
         return ERR_OK;
     }
     ret = finalize_return_record(record, now, fine);
     if(ret!=ERR_OK){
         return ret;
     }
-    printf("归还成功\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "归还成功");
     return ERR_OK;
 }
 /* 查看当前读者的借阅记录（表格形式） */
 int list_my_borrow_records(){
     Account *current_user = account_get_current_user();
     if(current_user==NULL){
-        printf("还未登录，请先登录\n");
+        common_style_println(COMMON_STYLE_WARNING, "还未登录，请先登录");
         return ERR_NOT_LOGIN;
     }
     int count=0;
     BorrowRecord* record = current_user->borrow_list;
     if(record==NULL){
-        printf("暂无借阅记录\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无借阅记录");
         return ERR_OK;
     }
     int widths[] = {4, 4, 4, 19, 19, 6, 8};
@@ -396,7 +399,7 @@ int list_my_borrow_records(){
         }
         common_table_border(widths, 7, "└", "┴", "┘");
     }
-    printf("共 %d 条记录\n", count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 条记录", count);
     return ERR_OK;
 }
 
@@ -404,18 +407,18 @@ int list_my_borrow_records(){
 int list_borrow_records_by_reader(const char *username)
 {
     if (username == NULL || username[0] == '\0') {
-        printf("用户名不能为空\n");
+        common_style_println(COMMON_STYLE_ERROR, "用户名不能为空");
         return ERR_PARAM;
     }
     Account *account = find_account_by_username(username);
     if (account == NULL) {
-        printf("用户不存在\n");
+        common_style_println(COMMON_STYLE_ERROR, "用户不存在");
         return ERR_NOT_FOUND;
     }
     int count = 0;
     BorrowRecord *record = account->borrow_list;
     if(record==NULL){
-        printf("用户 %s 暂无借阅记录\n", username);
+        common_style_println(COMMON_STYLE_HINT, "用户 %s 暂无借阅记录", username);
         return ERR_OK;
     }
     int widths[] = {4, 4, 4, 19, 19, 6, 8};
@@ -476,7 +479,7 @@ int list_borrow_records_by_reader(const char *username)
         }
         common_table_border(widths, 7, "└", "┴", "┘");
     }
-    printf("共 %d 条记录\n", count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 条记录", count);
     return ERR_OK;
 }
 
@@ -484,7 +487,7 @@ int list_borrow_records_by_reader(const char *username)
 int list_all_borrow_records(void){
     BorrowRecord* record = borrow_record_head;
     if(record==NULL){
-        printf("暂无借阅记录\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无借阅记录");
         return ERR_OK;
     }
     int count=0;
@@ -552,24 +555,24 @@ int list_all_borrow_records(void){
         }
         common_table_border(widths, 8, "└", "┴", "┘");
     }
-    printf("共 %d 条记录\n", count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 条记录", count);
     return ERR_OK;
 }
 /* 按图书列出借阅记录（表格形式） */
 int list_borrow_records_by_book(const char *isbn){
     if(isbn==NULL||isbn[0]=='\0'){
-        printf("ISBN不能为空\n");
+        common_style_println(COMMON_STYLE_ERROR, "ISBN不能为空");
         return ERR_PARAM;
     }
     Book *book = find_book_by_isbn(isbn);
     if(book==NULL){
-        printf("图书不存在\n");
+        common_style_println(COMMON_STYLE_ERROR, "图书不存在");
         return ERR_NOT_FOUND;
     }
     int count=0;
     BorrowRecord *record = book->borrow_list;
     if(record==NULL){
-        printf("该图书暂无借阅记录\n");
+        common_style_println(COMMON_STYLE_HINT, "该图书暂无借阅记录");
         return ERR_OK;
     }
     int widths[] = {4, 6, 19, 19, 6, 8};
@@ -624,7 +627,7 @@ int list_borrow_records_by_book(const char *isbn){
         }
         common_table_border(widths, 6, "└", "┴", "┘");
     }
-    printf("共 %d 条记录\n", count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 条记录", count);
     return ERR_OK;
 }
 
@@ -635,7 +638,7 @@ int list_overdue_records(void)
     if (ret != ERR_OK)
         return ret;
     if (g_overdue_count == 0) {
-        printf("当前没有逾期未还的记录。\n");
+        common_style_println(COMMON_STYLE_HINT, "当前没有逾期未还的记录。");
         return ERR_OK;
     }
     printf("================== 逾期罚款排行 ==================\n");
@@ -679,7 +682,7 @@ int list_overdue_records(void)
         }
         common_table_border(widths, 5, "└", "┴", "┘");
     }
-    printf("共 %d 条逾期记录\n", g_overdue_count);
+    common_style_println(COMMON_STYLE_HINT, "共 %d 条逾期记录", g_overdue_count);
     return ERR_OK;
 }
 int admin_borrow_stats(void)
@@ -866,7 +869,7 @@ static void borrow_admin_handle_choice(int choice)
     case 4:
         if (input_string_ex("请输入你要查看的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
             || isbn[0] == '\0') {
-            printf("已取消按图书查看借阅记录。\n");
+            common_style_println(COMMON_STYLE_HINT, "已取消按图书查看借阅记录。");
             common_wait_for_continue(NULL);
             break;
         }
@@ -876,7 +879,7 @@ static void borrow_admin_handle_choice(int choice)
     case 5:
         if (input_string_ex("请输入你要查看的用户的用户名（直接回车可取消）：", username, sizeof(username), 1, "读取输入失败。") <= 0
             || username[0] == '\0') {
-            printf("已取消按用户查看借阅记录。\n");
+            common_style_println(COMMON_STYLE_HINT, "已取消按用户查看借阅记录。");
             common_wait_for_continue(NULL);
             break;
         }
@@ -888,12 +891,17 @@ static void borrow_admin_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     default:
-        printf("输入错误，请重新输入。\n");
+        common_style_println(COMMON_STYLE_WARNING, "输入错误，请重新输入。");
         common_wait_for_continue(NULL);
         break;
     }
 }
 
+/*************************************************
+  Function:       admin_borrow_menu
+  Description:   管理员借阅视图：馆藏概览、逾期、全量/按书/按用户记录、支付订单列表。
+  Return:        ERR_OK 或 ERR_PERMISSION
+*************************************************/
 int admin_borrow_menu(void)
 {
     Account *user = account_get_current_user();
@@ -916,13 +924,17 @@ int admin_borrow_menu(void)
         common_print_menu_tip("面向管理员的统计与全量记录；按书/按用户查询时请准备 ISBN 或用户名。[0]=退出");
         int c = input_int("请选择你要进行的操作（0-6）：", 0, 6, "输入错误，请输入0-6。");
         if (c == 0) {
-            printf("退出管理员借阅管理系统\n");
+            common_style_println(COMMON_STYLE_HINT, "退出管理员借阅管理系统");
             return ERR_OK;
         }
         borrow_admin_handle_choice(c);
     }
 }
-//借阅管理系统菜单
+
+/*************************************************
+  Function:       borrow_menu
+  Description:   读者借还书、个人借阅记录、关键字搜书与书目浏览；可进入支付子流程。
+*************************************************/
 void borrow_menu(void){
     while(1){
         char isbn[30];
@@ -942,7 +954,7 @@ void borrow_menu(void){
             case 1:
                 if (input_string_ex("请输入你要借阅的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
                     || isbn[0] == '\0') {
-                    printf("已取消借阅。\n");
+                    common_style_println(COMMON_STYLE_HINT, "已取消借阅。");
                     common_wait_for_continue(NULL);
                     break;
                 }
@@ -952,7 +964,7 @@ void borrow_menu(void){
             case 2:
                 if (input_string_ex("请输入你要归还的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
                     || isbn[0] == '\0') {
-                    printf("已取消归还。\n");
+                    common_style_println(COMMON_STYLE_HINT, "已取消归还。");
                     common_wait_for_continue(NULL);
                     break;
                 }
@@ -967,7 +979,7 @@ void borrow_menu(void){
                 printf("请输入搜索关键字（可多个词、空格分隔，匹配书名/作者/出版社/分类/ISBN，不区分大小写；直接回车取消）：\n");
                 if (input_string_ex("关键字: ", keyword, sizeof(keyword), 1, "读取输入失败，请重试。") <= 0
                     || keyword[0] == '\0') {
-                    printf("已取消搜索。\n");
+                    common_style_println(COMMON_STYLE_HINT, "已取消搜索。");
                     common_wait_for_continue(NULL);
                     break;
                 }
@@ -988,7 +1000,7 @@ void borrow_menu(void){
                 common_wait_for_continue(NULL);
                 break;
             case 0:
-                printf("退出借阅管理系统\n");
+                common_style_println(COMMON_STYLE_HINT, "退出借阅管理系统");
                 return;
             default:
                 break;

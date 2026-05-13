@@ -1,3 +1,7 @@
+/*
+ * 模块：通用控制台与数据结构工具
+ * 说明：见 common.h 头文件模块说明。
+ */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -7,66 +11,192 @@
 #include <limits.h>
 #include <ctype.h>
 #include <math.h>
-#ifdef _WIN32
+#include <stdarg.h>
 #include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
-/* 由 common_init_console_style() 设置：为 0 时各 common_color_* 返回空串（老式控制台等无 ANSI 时避免乱码）。 */
-static int g_common_ansi_ok;
-void common_init_console_style(void)
+typedef enum {
+    COMMON_IO_PLAIN,
+    COMMON_IO_ANSI,
+    COMMON_IO_WIN32,
+} CommonIoColorMode;
+
+/* 控制台配色通道：PLAIN 则无序列也无 Win32 属性；ANSI 可走转义序列；WIN32 用 SetConsoleTextAttribute。 */
+static CommonIoColorMode g_io_color_mode;
+
+#define COMMON_STYLE_STACK 12
+static WORD g_win32_saved_attr[COMMON_STYLE_STACK];
+static HANDLE g_win32_stdout;
+static unsigned g_win32_stack_depth;
+static unsigned g_ansi_style_depth;
+
+static WORD win32_attrib_for(CommonConsoleStyle st)
 {
-    /*判断Windows系统是否支持ANSI颜色*/
-#ifdef _WIN32
-    HANDLE h;//设置一个接受标准输出句柄的变量
-    DWORD mode;//设置一个接受模式标志的变量
-    if (getenv("NO_COLOR") != NULL) {
-        g_common_ansi_ok = 0;//检查环境变量中是否设置了NO_COLOR，如果设置了，则直接返回
+    switch (st) {
+    case COMMON_STYLE_TITLE:
+        return FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    case COMMON_STYLE_SUCCESS:
+        return FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    case COMMON_STYLE_WARNING:
+        return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    case COMMON_STYLE_ERROR:
+        return FOREGROUND_RED | FOREGROUND_INTENSITY;
+    case COMMON_STYLE_HINT:
+        /* 较深灰近似：不关强度时偏暗 */
+        return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+    default:
+        return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+    }
+}
+
+static WORD win32_combine_fg(CONSOLE_SCREEN_BUFFER_INFO *inf, WORD new_fg_bits)
+{
+    const WORD fg_mask =
+        (WORD)(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+    return (inf->wAttributes & (WORD)~fg_mask) | new_fg_bits;
+}
+/* 开始一段着色输出（必须与 common_style_end 成对）；使用 VT 转义或 Win32 控制台属性。 */
+void common_style_begin(CommonConsoleStyle style)
+{
+    switch (g_io_color_mode) {
+    case COMMON_IO_WIN32: {
+        CONSOLE_SCREEN_BUFFER_INFO info;
+
+        if (g_win32_stdout == NULL || g_win32_stdout == INVALID_HANDLE_VALUE) {
+            return;
+        }
+        if (!GetConsoleScreenBufferInfo(g_win32_stdout, &info)) {
+            return;
+        }
+        if (g_win32_stack_depth >= COMMON_STYLE_STACK) {
+            return;
+        }
+        g_win32_saved_attr[g_win32_stack_depth++] = info.wAttributes;
+        SetConsoleTextAttribute(g_win32_stdout, win32_combine_fg(&info, win32_attrib_for(style)));
         return;
     }
-    h = GetStdHandle(STD_OUTPUT_HANDLE);//获取标准输出句柄
+    case COMMON_IO_ANSI: {
+        const char *esc;
+        switch (style) {
+        case COMMON_STYLE_TITLE:
+            esc = "\033[1;36m";
+            break;
+        case COMMON_STYLE_SUCCESS:
+            esc = "\033[1;32m";
+            break;
+        case COMMON_STYLE_WARNING:
+            esc = "\033[1;33m";
+            break;
+        case COMMON_STYLE_ERROR:
+            esc = "\033[1;31m";
+            break;
+        case COMMON_STYLE_HINT:
+            esc = "\033[0;90m";
+            break;
+        default:
+            esc = "";
+            break;
+        }
+        if (esc[0] != '\0') {
+            fputs(esc, stdout);
+        }
+        g_ansi_style_depth++;
+        return;
+    }
+    case COMMON_IO_PLAIN:
+    default:
+        return;
+    }
+}
+/* 结束一段着色输出（必须与 common_style_begin 成对）；使用 VT 转义或 Win32 控制台属性。 */
+void common_style_end(void)
+{
+    switch (g_io_color_mode) {
+    case COMMON_IO_WIN32: {
+        WORD restore;
+
+        if (g_win32_stdout == NULL || g_win32_stdout == INVALID_HANDLE_VALUE ||
+            g_win32_stack_depth == 0u) {
+            return;
+        }
+        restore = g_win32_saved_attr[--g_win32_stack_depth];
+        SetConsoleTextAttribute(g_win32_stdout, restore);
+        return;
+    }
+    case COMMON_IO_ANSI:
+        if (g_ansi_style_depth == 0u) {
+            return;
+        }
+        fputs("\033[0m", stdout);
+        g_ansi_style_depth--;
+        return;
+    case COMMON_IO_PLAIN:
+    default:
+        return;
+    }
+}
+/* 指定样式输出一行 printf 正文并换行（用于成功/失败/警告等格式化提示）。 */
+void common_style_println(CommonConsoleStyle style, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    common_style_begin(style);
+    if (fmt != NULL) {
+        vprintf(fmt, ap);
+    }
+    common_style_end();
+    printf("\n");
+    va_end(ap);
+}
+
+void common_init_console_style(void)
+{
+    g_io_color_mode = COMMON_IO_PLAIN;
+    g_ansi_style_depth = 0u;
+    g_win32_stack_depth = 0u;
+    g_win32_stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+    /*判断控制台是否可用 ANSI（VT）或 Win32 属性着色*/
+    HANDLE h;/*设置一个接受标准输出句柄的变量*/
+    DWORD mode;/*设置一个接受模式标志的变量*/
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (getenv("NO_COLOR") != NULL) {
+        /*检查环境变量中是否设置了NO_COLOR，如果设置了，则直接返回*/
+        return;
+    }
+    h = g_win32_stdout;/*获取标准输出句柄*/
     if (h == INVALID_HANDLE_VALUE || h == NULL) {
-        g_common_ansi_ok = 0;//如果获取标准输出句柄失败，则直接返回
+        /*如果获取标准输出句柄失败，则直接返回*/
         return;
     }
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
 #define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
 #endif
     /*
-     * 传统 Win32 控制台：开启 VT 后使用原生 ANSI；开启失败则关闭颜色（避免老式 conhost 乱码）。
-     * 若 GetConsoleMode 失败（常见于 IDE 集成终端、管道、伪终端），stdout 往往仍由上层解释转义序列，
-     * 此时在未重定向到磁盘的前提下仍启用 ANSI，以恢复配色。
+     * 集成终端：常已启用 VT，或虽未打开 GetConsoleMode 仍转义ANSI。
+     * 老式 conhost：SetConsoleMode VT 失败时用 Win32 前景色兜底（不再退化为全盘无色）。
      */
-    if (!GetConsoleMode(h, &mode)) //检查是否成功获取模式标志
+    if (!GetConsoleMode(h, &mode))
     {
-        DWORD ft = GetFileType(h);//获取文件类型
-        g_common_ansi_ok = (ft != FILE_TYPE_DISK);//如果文件类型不是磁盘，则直接返回
+        DWORD ft = GetFileType(h);/*获取文件类型*/
+        g_io_color_mode = (ft != FILE_TYPE_DISK) ? COMMON_IO_ANSI : COMMON_IO_PLAIN;/*如果文件类型不是磁盘*/
         return;
     }
-    if (SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)) //设置模式标志
+    /* 已是 VT 控制台（例如 Windows Terminal 复用控制台句柄时已打开） */
+    if ((mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0) {
+        g_io_color_mode = COMMON_IO_ANSI;
+        return;
+    }
+    if (SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
     {
-        g_common_ansi_ok = 1;//如果设置成功，则直接返回
-    } else {
-        g_common_ansi_ok = 0;//如果设置失败，则直接返回
-    }
-#else
-    const char *term = getenv("TERM");
-
-    if (getenv("NO_COLOR") != NULL) {
-        g_common_ansi_ok = 0;
+        g_io_color_mode = COMMON_IO_ANSI;
         return;
     }
-    if (term != NULL && strcmp(term, "dumb") == 0) {
-        g_common_ansi_ok = 0;
+    /* 真实宿主控制台且无 VT：用控制台 API 着色 */
+    if (GetConsoleScreenBufferInfo(h, &csbi)) {
+        g_io_color_mode = COMMON_IO_WIN32;
         return;
     }
-    if (!isatty(fileno(stdout))) {
-        g_common_ansi_ok = 0;
-        return;
-    }
-    g_common_ansi_ok = 1;
-#endif
+    /* 异常情况 */
+    g_io_color_mode = COMMON_IO_PLAIN;
 }
 /* 安全的 strnlen 替代实现，最多检查 maxlen 个字符。 */
 size_t my_strnlen(const char *s, size_t maxlen)
@@ -129,45 +259,47 @@ int common_str_equal_trimmed(const char *a, const char *b)
 /*重置颜色（白色）*/
 const char *common_color_reset(void)
 {
-    return g_common_ansi_ok ? "\033[0m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[0m" : "";
 }
 /*标题颜色（蓝色）*/
 const char *common_color_title(void)
 {
-    return g_common_ansi_ok ? "\033[1;36m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[1;36m" : "";
 }
 /*成功颜色（绿色）*/
 const char *common_color_success(void)
 {
-    return g_common_ansi_ok ? "\033[1;32m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[1;32m" : "";
 }
 /*警告颜色（黄色）*/
 const char *common_color_warning(void)
 {
-    return g_common_ansi_ok ? "\033[1;33m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[1;33m" : "";
 }
 /*错误颜色（红色）*/
 const char *common_color_error(void)
 {
-    return g_common_ansi_ok ? "\033[1;31m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[1;31m" : "";
 }
 /*提示颜色（灰色）*/
 const char *common_color_hint(void)
 {
-    return g_common_ansi_ok ? "\033[0;90m" : "";
+    return g_io_color_mode == COMMON_IO_ANSI ? "\033[0;90m" : "";
 }
 /*打印菜单边框*/
 static void common_print_menu_border(const char *left, const char *right)
 {
     const int width = 74;
     int i;
-    printf("%s%s", common_color_title(), left);
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("%s", left);
     for (i = 0; i < width; i++) {
         printf("═");
     }
-    printf("%s%s\n", right, common_color_reset());
-    }
-    /*打印菜单界面的标题*/
+    printf("%s\n", right);
+    common_style_end();
+}
+/*打印菜单界面的标题*/
 void common_print_title(const char *title)
 {
     const int width = 70;
@@ -176,9 +308,15 @@ void common_print_title(const char *title)
     }
     printf("\n");
     common_print_menu_border("╔", "╗");
-    printf("%s║%s  ", common_color_title(), common_color_reset());
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║");
+    common_style_end();
+    printf("  ");
     common_print_field(title, width);
-    printf("  %s║%s\n", common_color_title(), common_color_reset());
+    printf("  ");
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║\n");
+    common_style_end();
     account_print_menu_session_row();
     common_print_menu_border("╠", "╣");
 }
@@ -196,9 +334,15 @@ void common_print_menu_item(int number, const char *text)
         text = "";
     }
     snprintf(item, sizeof(item), "[%d] %s", number, text);
-    printf("%s║%s  ", common_color_title(), common_color_reset());
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║");
+    common_style_end();
+    printf("  ");
     common_print_field(item, width);
-    printf("  %s║%s\n", common_color_title(), common_color_reset());
+    printf("  ");
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║\n");
+    common_style_end();
 }
 /*打印菜单的退出选项*/
 void common_print_menu_exit(const char *text)
@@ -209,9 +353,17 @@ void common_print_menu_exit(const char *text)
         text = "返回";
     }
     snprintf(item, sizeof(item), "[0] %s", text);
-    printf("%s║%s  %s", common_color_title(), common_color_reset(), common_color_warning());
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║");
+    common_style_end();
+    printf("  ");
+    common_style_begin(COMMON_STYLE_WARNING);
     common_print_field(item, width);
-    printf("%s  %s║%s\n", common_color_reset(), common_color_title(), common_color_reset());
+    common_style_end();
+    printf("  ");
+    common_style_begin(COMMON_STYLE_TITLE);
+    printf("║\n");
+    common_style_end();
 }
 /*打印菜单的结束符*/
 void common_print_menu_end(void)
@@ -222,35 +374,48 @@ void common_print_menu_end(void)
 void common_print_success(const char *message)
 {
     if (message != NULL) {
-        printf("%s%s%s\n", common_color_success(), message, common_color_reset());
+        common_style_begin(COMMON_STYLE_SUCCESS);
+        printf("%s\n", message);
+        common_style_end();
     }
 }
 /*打印警告的信息*/
 void common_print_warning(const char *message)
 {
     if (message != NULL) {
-        printf("%s%s%s\n", common_color_warning(), message, common_color_reset());
+        common_style_begin(COMMON_STYLE_WARNING);
+        printf("%s\n", message);
+        common_style_end();
     }
 }
 /*打印错误的信息*/
 void common_print_error(const char *message)
 {
     if (message != NULL) {
-        printf("%s%s%s\n", common_color_error(), message, common_color_reset());
+        common_style_begin(COMMON_STYLE_ERROR);
+        printf("%s\n", message);
+        common_style_end();
     }
 }
 /*打印菜单的提示信息*/
 void common_print_menu_tip(const char *message)
 {
     if (message != NULL && message[0] != '\0') {
-        printf("\n%s▸ %s%s\n", common_color_hint(), message, common_color_reset());
+        printf("\n");
+        common_style_begin(COMMON_STYLE_HINT);
+        printf("▸ %s", message);
+        common_style_end();
+        printf("\n");
     }
 }
 /*打印提示的信息*/
 void common_print_hint(const char *message)
 {
     if (message != NULL && message[0] != '\0') {
-        printf("%s▸ 提示：%s%s\n", common_color_hint(), message, common_color_reset());
+        common_style_begin(COMMON_STYLE_HINT);
+        printf("▸ 提示：%s", message);
+        common_style_end();
+        printf("\n");
     }
 }
 
@@ -262,7 +427,7 @@ int input_string_ex(const char *prompt, //输入时的提示语句
       const char *error_msg)//输入为无效时的输出的提示错误信息
 {
     if (buffer == NULL || size <= 0)//判断承接数据的变量是否为空，承接数据的大小是否大于0
-        return -1;   
+        return ERR_PARAM;   
     const char *err = (error_msg != NULL) ? error_msg : "输入无效，请输入一个有效的字符串。";//设置基础的输入非法时的输出的提示错误信息
     while (1)//循环输入，直到输入的字符串符合要求为止
     {
@@ -430,12 +595,14 @@ int common_confirm_yes_no(const char *prompt)
 void common_wait_for_continue(const char *prompt)
 {
     char line[16];
-    char styled[192];
     const char *msg = (prompt != NULL && prompt[0] != '\0')
         ? prompt
         : "即将返回菜单，直接回车继续…";
-    snprintf(styled, sizeof(styled), "%s%s%s", common_color_hint(), msg, common_color_reset());
-    (void)input_string_ex(styled, line, sizeof(line), 1, NULL);
+    common_style_begin(COMMON_STYLE_HINT);
+    printf("%s", msg);
+    common_style_end();
+    fflush(stdout);
+    (void)input_string_ex(NULL, line, sizeof(line), 1, NULL);
 }
 /* UTF-8 当前字符占用的字节数（1～4），供按码点遍历等复用 */
 int common_utf8_char_bytes(unsigned char c)
@@ -573,13 +740,18 @@ void common_table_cell_double(double value, int width)
 void common_print_borrow_availability_field(int available_copies, int width)
 {
     const char *plain = (available_copies > 0) ? "可借阅" : "暂无可借";//判断是否可借阅，如果可借阅，则打印可借阅，否则打印暂无可借
-    const char *clr = (available_copies > 0) ? common_color_success() : common_color_error();//判断是否可借阅，如果可借阅，则打印绿色，否则打印红色
     int used;
     /*如果宽度小于0，则直接返回*/
     if (width <= 0) {
         return;
     }
-    printf("%s%s%s", clr, plain, common_color_reset());
+    if (available_copies > 0) {
+        common_style_begin(COMMON_STYLE_SUCCESS);
+    } else {
+        common_style_begin(COMMON_STYLE_ERROR);
+    }
+    printf("%s", plain);
+    common_style_end();
     used = common_display_width(plain);
     while (used < width) {//如果字段的长度小于宽度，则打印空格
         putchar(' ');//把控制台字符设置为空格
@@ -618,8 +790,7 @@ void common_print_field(const char *str, int width)
     }
 }
 
-/* ---------- 多步终端字符串录入（原 input_steps.c） ---------- */
-
+/* 多步终端字符串录入 */
 int common_input_multi_string_steps(
     const char *hint_once,
     int step_count,
@@ -648,7 +819,7 @@ int common_input_multi_string_steps(
         }
         if (strcmp(buffer, "/b") == 0) {
             if (step == 0) {
-                printf("已经是第一项，无法再返回。\n");
+                common_style_println(COMMON_STYLE_WARNING, "已经是第一项，无法再返回。");
             } else {
                 step--;
             }
@@ -688,7 +859,7 @@ int hash_bucket_index(const char *s, int bucket_count)
     }
     return (int)(hash_string_djb2(s) % (unsigned)bucket_count);
 }
-
+/* 将节点插入到链表的头部 */
 int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t next_offset)
 {
     if (head == NULL || node == NULL || prev_offset == next_offset) {
@@ -707,7 +878,7 @@ int common_dlist_push_front(void **head, void *node, size_t prev_offset, size_t 
     *head = node;
     return 1;
 }
-
+/* 将节点插入到哈希桶的头部 */
 int common_hash_push_front(
     void **buckets,
     int bucket_count,
@@ -750,7 +921,7 @@ int common_slist_remove_node(void **phead, void *target, size_t prev_offset, siz
     *target_next = NULL;
     return 1;
 }
-
+/* 在哈希桶中查找节点 */
 void *common_hash_find_node(
     void **buckets,
     int bucket_count,
@@ -771,7 +942,7 @@ void *common_hash_find_node(
     }
     return NULL;
 }
-
+/* 从链表和哈希桶中删除节点 */
 int common_remove_node_with_hash(
     void **list_head,
     void **buckets,

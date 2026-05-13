@@ -1,7 +1,10 @@
+/*
+ * 模块：模拟支付
+ * 说明：待缴罚金下单、订单列表、过期状态刷新；与 payment_order_head 及文件 payments.txt 对应。
+ */
 #include "payment.h"
 #include "account.h"
 #include "common.h"
-#include "errcodes.h"
 #include "file_io.h"
 #include "globals.h"
 #include "record.h"
@@ -11,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <conio.h>
+#include <windows.h>
 
 /*
  * 罚款支付：维护支付订单双向链表，提供控制台菜单（模拟支付、单条/全额缴罚款、订单列表）。
@@ -45,10 +50,6 @@ const char *payment_method_label_for_stored(const char *stored_id)
     /* 历史数据或未知标识：无对应中文名则原样显示 stored_id */
     return stored_id;
 }
-#ifdef _WIN32
-#include <conio.h>
-#include <windows.h>
-#endif
 /* 将金额中的微小浮点误差抹平：小于半分钱视为 0，便于罚款加减后与展示一致 */
 static double normalize_amount(double value)
 {
@@ -346,7 +347,7 @@ static int finish_payment_order(PaymentOrder *order, Account *account)
     }
     payment_refresh_order_status(order);
     if (order->status == PAYMENT_EXPIRED) {
-        printf("订单已超时，无法支付。\n");
+        common_style_println(COMMON_STYLE_WARNING, "订单已超时，无法支付。");
         return ERR_INVALID_ACCOUNT;
     }
     {
@@ -358,7 +359,7 @@ static int finish_payment_order(PaymentOrder *order, Account *account)
         } else {
             record = find_record_by_id_for_account(account, order->record_id);
             if (record == NULL || record->fine <= 0.0) {
-                printf("关联罚款记录不存在或已缴清。\n");
+                common_style_println(COMMON_STYLE_WARNING, "关联罚款记录不存在或已缴清。");
                 return ERR_NOT_FOUND;
             }
             apply_record_payment(account, record);
@@ -367,13 +368,13 @@ static int finish_payment_order(PaymentOrder *order, Account *account)
     order->status = PAYMENT_PAID;
     order->paid_time = time(NULL);
     persist_payment_changes();
-    printf("支付成功，罚款已更新。\n");
+    common_style_println(COMMON_STYLE_SUCCESS, "支付成功，罚款已更新。");
     return ERR_OK;
 }
 
 /*
  * 待支付订单交互：重复打印详情直至过期或非待支付。
- * Windows 下每秒刷新剩余时间并支持键盘即时选择；其它平台用菜单一次性输入。
+ * Windows 下每秒刷新剩余时间并支持键盘即时选择。
  */
 static int handle_order_interaction(PaymentOrder *order, Account *account)
 {
@@ -389,7 +390,6 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
         if (order->status != PAYMENT_PENDING) {
             return ERR_OK;
         }
-#ifdef _WIN32
         printf("1. 确认支付\n");
         printf("2. 取消支付\n");
         printf("0. 返回（待支付订单将自动取消）\n");
@@ -408,57 +408,26 @@ static int handle_order_interaction(PaymentOrder *order, Account *account)
                 if (key == '2') {
                     order->status = PAYMENT_CANCELLED;
                     persist_payment_changes();
-                    printf("订单已取消，罚款未改变。\n");
+                    common_style_println(COMMON_STYLE_HINT, "订单已取消，罚款未改变。");
                     return ERR_OK;
                 }
                 if (key == '0') {
                     if (order->status == PAYMENT_PENDING) {
                         order->status = PAYMENT_CANCELLED;
                         persist_payment_changes();
-                        printf("已退出支付流程，订单已自动取消，罚款未改变。\n");
+                        common_style_println(COMMON_STYLE_HINT, "已退出支付流程，订单已自动取消，罚款未改变。");
                     }
                     return ERR_OK;
                 }
-                printf("输入错误，请输入 1、2 或 0。\n");
+                common_style_println(COMMON_STYLE_WARNING, "输入错误，请输入 1、2 或 0。");
             }
             Sleep(1000);
             payment_refresh_order_status(order);
         }
         persist_payment_changes();
-        printf("\n订单已过期。\n");
+        common_style_println(COMMON_STYLE_WARNING, "订单已过期。");
         print_order_detail(order);
         return ERR_OK;
-#else
-        int choice = 0;
-        printf("1. 确认支付\n");
-        printf("2. 取消支付\n");
-        printf("0. 返回（待支付订单将自动取消）\n");
-        choice = input_int("请选择（0-2）：", 0, 2, "输入错误，请输入0-2。");
-        payment_refresh_order_status(order);
-        if (order->status == PAYMENT_EXPIRED) {
-            persist_payment_changes();
-            print_order_detail(order);
-            return ERR_OK;
-        }
-        switch (choice) {
-        case 1:
-            return finish_payment_order(order, account);
-        case 2:
-            order->status = PAYMENT_CANCELLED;
-            persist_payment_changes();
-            printf("订单已取消，罚款未改变。\n");
-            return ERR_OK;
-        case 0:
-            if (order->status == PAYMENT_PENDING) {
-                order->status = PAYMENT_CANCELLED;
-                persist_payment_changes();
-                printf("已退出支付流程，订单已自动取消，罚款未改变。\n");
-            }
-            return ERR_OK;
-        default:
-            break;
-        }
-#endif
     }
 }
 
@@ -553,7 +522,7 @@ static int print_payable_records(Account *account)
         common_table_border(widths, 8, "└", "┴", "┘");
     }
     if (count == 0) {
-        printf("暂无需要缴纳的已归还罚款。\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无需要缴纳的已归还罚款。");
     }
     printf("====================================\n");
     return count;
@@ -639,16 +608,16 @@ static int pay_one_record(Account *account)
     BorrowRecord *record = select_payable_record(account);
     PaymentOrder *order = NULL;
     if (record == NULL) {
-        printf("已取消单条罚款支付。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消单条罚款支付。");
         return ERR_OK;
     }
     if (!choose_payment_method(method, sizeof(method))) {
-        printf("已取消支付。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消支付。");
         return ERR_OK;
     }
     order = create_payment_order(account, record->id, record->fine, method);
     if (order == NULL) {
-        printf("创建支付订单失败。\n");
+        common_style_println(COMMON_STYLE_ERROR, "创建支付订单失败。");
         return ERR_MEMORY;
     }
     return handle_order_interaction(order, account);
@@ -661,21 +630,21 @@ static int pay_all_fines(Account *account)
     double total = account_payable_fine(account);
     PaymentOrder *order = NULL;
     if (total <= 0.0) {
-        printf("当前没有可缴纳罚款。\n");
+        common_style_println(COMMON_STYLE_HINT, "当前没有可缴纳罚款。");
         return ERR_OK;
     }
     payment_print_payable_summary_table(account, total);
     if (common_confirm_yes_no("确认生成全额支付订单吗？(y/n): ") != 1) {
-        printf("已取消全额支付。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消全额支付。");
         return ERR_OK;
     }
     if (!choose_payment_method(method, sizeof(method))) {
-        printf("已取消支付。\n");
+        common_style_println(COMMON_STYLE_HINT, "已取消支付。");
         return ERR_OK;
     }
     order = create_payment_order(account, "ALL", total, method);
     if (order == NULL) {
-        printf("创建支付订单失败。\n");
+        common_style_println(COMMON_STYLE_ERROR, "创建支付订单失败。");
         return ERR_MEMORY;
     }
     return handle_order_interaction(order, account);
@@ -811,9 +780,9 @@ int list_my_payment_orders(void)
     }
     count = print_payment_order_table(account, &status_changed);
     if (count == 0) {
-        printf("暂无支付订单。\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无支付订单。");
     } else {
-        printf("共 %d 条支付订单。\n", count);
+        common_style_println(COMMON_STYLE_HINT, "共 %d 条支付订单。", count);
     }
     if (status_changed) {
         persist_payment_changes();
@@ -827,9 +796,9 @@ int list_all_payment_orders(void)
     int status_changed = 0;
     int count = print_payment_order_table(NULL, &status_changed);
     if (count == 0) {
-        printf("暂无支付订单。\n");
+        common_style_println(COMMON_STYLE_HINT, "暂无支付订单。");
     } else {
-        printf("共 %d 条支付订单。\n", count);
+        common_style_println(COMMON_STYLE_HINT, "共 %d 条支付订单。", count);
     }
     if (status_changed) {
         persist_payment_changes();
@@ -837,7 +806,11 @@ int list_all_payment_orders(void)
     return ERR_OK;
 }
 
-/* 已登录用户的罚款支付主菜单循环 */
+/*************************************************
+  Function:       payment_menu
+  Description:   当前登录用户缴纳罚金相关订单的交互循环；未登录返回 ERR_NOT_LOGIN。
+  Return:        循环退出一般为 ERR_OK；未登录 ERR_NOT_LOGIN
+*************************************************/
 int payment_menu(void)
 {
     Account *account = account_get_current_user();
@@ -851,9 +824,15 @@ int payment_menu(void)
         snprintf(account_summary, sizeof(account_summary),
                  "当前账户：%s  ID：%s  欠款：%.2f 元",
                  account->username, account->id, account_payable_fine(account));
-        printf("%s║%s  ", common_color_title(), common_color_reset());
+        common_style_begin(COMMON_STYLE_TITLE);
+        printf("║");
+        common_style_end();
+        printf("  ");
         common_print_field(account_summary, 70);
-        printf("  %s║%s\n", common_color_title(), common_color_reset());
+        printf("  ");
+        common_style_begin(COMMON_STYLE_TITLE);
+        printf("║\n");
+        common_style_end();
         common_print_menu_separator();
         common_print_menu_item(1, "查看可缴纳罚款记录");
         common_print_menu_item(2, "按单条记录支付");

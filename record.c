@@ -1,6 +1,9 @@
+/*
+ * 模块：借阅记录生命周期与逾期汇总
+ * 说明：创建/归还记录、罚金计算、逾期数组排序与释放。
+ */
 #include "record.h"
 #include "globals.h"
-#include "errcodes.h"
 #include "common.h"
 #include <stdio.h>
 #include <time.h>
