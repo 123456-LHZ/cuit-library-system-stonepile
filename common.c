@@ -12,7 +12,124 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <windows.h>
+
+/* UTF-8 下一码点；成功返回 0 且回填 *out_bytes / *cp，失败返回 -1 */
+static int common_utf8_decode_cp(const char *p, int max_bytes, int *out_bytes, uint32_t *cp)
+{
+    unsigned char b0;
+    unsigned char b1;
+    unsigned char b2;
+    unsigned char b3;
+    uint32_t v;
+    if (p == NULL || out_bytes == NULL || cp == NULL || max_bytes < 1) {
+        return -1;
+    }
+    b0 = (unsigned char)p[0];
+    if (b0 < 0x80u) {
+        *cp = b0;
+        *out_bytes = 1;
+        return 0;
+    }
+    if (max_bytes >= 2 && (b0 & 0xE0u) == 0xC0u) {
+        b1 = (unsigned char)p[1];
+        if ((b1 & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        v = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)(b1 & 0x3Fu);
+        if (v < 0x80u) {
+            return -1;
+        }
+        *cp = v;
+        *out_bytes = 2;
+        return 0;
+    }
+    if (max_bytes >= 3 && (b0 & 0xF0u) == 0xE0u) {
+        b1 = (unsigned char)p[1];
+        b2 = (unsigned char)p[2];
+        if (((b1 | b2) & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        v = ((uint32_t)(b0 & 0x0Fu) << 12) | ((uint32_t)(b1 & 0x3Fu) << 6) | (uint32_t)(b2 & 0x3Fu);
+        if (v < 0x800u || (v >= 0xD800u && v <= 0xDFFFu)) {
+            return -1;
+        }
+        *cp = v;
+        *out_bytes = 3;
+        return 0;
+    }
+    if (max_bytes >= 4 && (b0 & 0xF8u) == 0xF0u) {
+        b1 = (unsigned char)p[1];
+        b2 = (unsigned char)p[2];
+        b3 = (unsigned char)p[3];
+        if (((b1 | b2 | b3) & 0xC0u) != 0x80u) {
+            return -1;
+        }
+        v = ((uint32_t)(b0 & 0x07u) << 18) | ((uint32_t)(b1 & 0x3Fu) << 12)
+            | ((uint32_t)(b2 & 0x3Fu) << 6) | (uint32_t)(b3 & 0x3Fu);
+        if (v < 0x10000u || v > 0x10FFFFu) {
+            return -1;
+        }
+        *cp = v;
+        *out_bytes = 4;
+        return 0;
+    }
+    return -1;
+}
+
+/* 与常见 East Asian 终端一致：中文等双宽，拉丁/间隔号「·」等单宽 */
+static int common_unicode_terminal_width(uint32_t cp)
+{
+    if (cp <= 0x7Fu) {
+        return 1;
+    }
+    if (cp == 0x00A0u) {
+        return 1;
+    }
+    /* En dash / Em dash */
+    if (cp == 0x2013u || cp == 0x2014u) {
+        return 1;
+    }
+    /* 间隔号 U+00B7「·」、音界号等在西文名中常见，终端多为单宽 */
+    if (cp == 0x00B7u || cp == 0x2219u || cp == 0x22C5u || cp == 0x2022u) {
+        return 1;
+    }
+    /* CJK Ext A / Unified / Compat */
+    if (cp >= 0x3400u && cp <= 0x4DBFu) {
+        return 2;
+    }
+    if (cp >= 0x4E00u && cp <= 0x9FFFu) {
+        return 2;
+    }
+    if (cp >= 0xF900u && cp <= 0xFAFFu) {
+        return 2;
+    }
+    /* Hangul syllables */
+    if (cp >= 0xAC00u && cp <= 0xD7AFu) {
+        return 2;
+    }
+    /* CJK punctuation & symbols (incl. ・ U+30FB) */
+    if (cp >= 0x3000u && cp <= 0x30FFu) {
+        return 2;
+    }
+    if (cp >= 0x31F0u && cp <= 0x31FFu) {
+        return 2;
+    }
+    /* Fullwidth forms */
+    if (cp >= 0xFF01u && cp <= 0xFF60u) {
+        return 2;
+    }
+    if (cp >= 0xFFE0u && cp <= 0xFFE6u) {
+        return 2;
+    }
+    /* 其余 BMP 拉丁、希腊、带重音等 — 按单宽 */
+    if (cp < 0x1100u) {
+        return 1;
+    }
+    /* 其它未覆盖字符偏保守给 2（避免大幅低估） */
+    return 2;
+}
 
 typedef enum {
     COMMON_IO_PLAIN,
@@ -21,13 +138,13 @@ typedef enum {
 } CommonIoColorMode;
 
 /* 控制台配色通道：PLAIN 则无序列也无 Win32 属性；ANSI 可走转义序列；WIN32 用 SetConsoleTextAttribute。 */
-static CommonIoColorMode g_io_color_mode;
+static CommonIoColorMode g_io_color_mode;//控制台配色通道
 
 #define COMMON_STYLE_STACK 12
-static WORD g_win32_saved_attr[COMMON_STYLE_STACK];
-static HANDLE g_win32_stdout;
-static unsigned g_win32_stack_depth;
-static unsigned g_ansi_style_depth;
+static WORD g_win32_saved_attr[COMMON_STYLE_STACK];//win32保存属性
+static HANDLE g_win32_stdout;//win32标准输出句柄
+static unsigned g_win32_stack_depth;//win32堆栈深度
+static unsigned g_ansi_style_depth;//ansi风格深度
 
 static WORD win32_attrib_for(CommonConsoleStyle st)
 {
@@ -150,6 +267,8 @@ void common_style_println(CommonConsoleStyle style, const char *fmt, ...)
 
 void common_init_console_style(void)
 {
+    // g_io_color_mode=COMMON_IO_PLAIN;
+    // return ;
     g_io_color_mode = COMMON_IO_PLAIN;
     g_ansi_style_depth = 0u;
     g_win32_stack_depth = 0u;
@@ -237,6 +356,48 @@ void common_trim_inplace(char *s)
     } else {
         s[len] = '\0';
     }
+}
+
+#define COMMON_BOOK_DISP_BUF_SZ 136
+
+void common_trimmed_copy(char *dst, size_t dstsz, const char *src)
+{
+    if (dst == NULL || dstsz == 0) {
+        return;
+    }
+    if (src == NULL) {
+        src = "";
+    }
+    snprintf(dst, dstsz, "%s", src);
+    common_trim_inplace(dst);
+}
+
+void common_update_table_width_trimmed(int *width, const char *text)
+{
+    char buf[COMMON_BOOK_DISP_BUF_SZ];
+    int w;
+    if (width == NULL) {
+        return;
+    }
+    common_trimmed_copy(buf, sizeof(buf), text);
+    w = common_display_width(buf);
+    if (w > *width) {
+        *width = w;
+    }
+}
+
+void common_print_field_trimmed(const char *str, int width)
+{
+    char buf[COMMON_BOOK_DISP_BUF_SZ];
+    common_trimmed_copy(buf, sizeof(buf), str);
+    common_print_field(buf, width);
+}
+
+void common_table_cell_trimmed(const char *text, int width)
+{
+    printf(" ");
+    common_print_field_trimmed(text, width);
+    printf(" │");
 }
 /* 比较两个字符串（包含大小写不敏感），去除两端的空格 */
 int common_str_equal_trimmed(const char *a, const char *b)
@@ -613,26 +774,21 @@ int common_utf8_char_bytes(unsigned char c)
     if ((c & 0xF8) == 0xF0) return 4;
     return 1;
 }
-/* 获取UTF-8字符的宽度 */
-static int common_utf8_char_width(unsigned char c)
-{
-    return (c < 0x80) ? 1 : 2;
-}
-/*处理所有字符的宽度（包括处理特殊字符（En Dash（短横线）和Em Dash（长横线）的宽度））*/
+/*
+ * 控制台可见宽度：与 common_display_width / common_print_field 共用，
+ * 「·」等与 CJK 计宽不一致的字符按码点区分，否则会少打空格导致表竖线错位。
+ */
 static int common_utf8_glyph_display_width(const char *p, int bytes)
 {
-    unsigned char a;
+    uint32_t cp;
+    int decoded_len;
     if (p == NULL || bytes <= 0) {
         return 0;
     }
-    a = (unsigned char)p[0];
-    if (bytes == 3 && a == 0xE2 && (unsigned char)p[1] == 0x80) {
-        unsigned char c = (unsigned char)p[2];
-        if (c == 0x93 || c == 0x94) {
-            return 1;
-        }
+    if (common_utf8_decode_cp(p, bytes, &decoded_len, &cp) != 0 || decoded_len != bytes) {
+        return 1;
     }
-    return common_utf8_char_width(a);
+    return common_unicode_terminal_width(cp);
 }
 /* 获取UTF-8字符串的宽度 */
 int common_display_width(const char *str)

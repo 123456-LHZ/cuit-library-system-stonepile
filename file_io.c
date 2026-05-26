@@ -71,14 +71,26 @@ static int write_fixed_field(
     for (i = len; i < width; ++i) if (fputc(' ', fp) == EOF) return 0;
     return 1;
 }
-/* 将 int 转为文本后按固定宽度写入。 */
+/* 将 int 转为文本后按固定宽度写入（右对齐，左补空格）。与解析端 strtol + 去尾空格相容。 */
 static int write_int_field(FILE *fp, int value, size_t width)
 {
     char buffer[32] = {0};
-    if (snprintf(buffer, sizeof(buffer), "%d", value) < 0) {
+    size_t digit_len = 0;
+    size_t pad = 0;
+    int n = snprintf(buffer, sizeof(buffer), "%d", value);
+    if (n < 0) {
         return 0;
     }
-    return write_fixed_field(fp, buffer, width);
+    digit_len = (size_t)n;
+    if (digit_len > width) {
+        return 0;
+    }
+    for (pad = 0; pad + digit_len < width; ++pad) {
+        if (fputc((unsigned char)' ', fp) == EOF) {
+            return 0;
+        }
+    }
+    return fwrite(buffer, 1, digit_len, fp) == digit_len ? 1 : 0;
 }
 /* 将 time_t 转为十进制时间戳后按固定宽度写入。 */
 static int write_time_field(FILE *fp, time_t value, size_t width)
@@ -293,64 +305,88 @@ static void load_book_data(void){
         return;
     }
     char line[1024];
-    int loaded_count = 0;//记录读取的次数
-    /*开始依次每行进行数据的读取*/
-    while(fgets(line, sizeof(line), fp) != NULL) {
-        const size_t isbn_field_width = sizeof(((Book *)0)->isbn);
-        const size_t title_field_width = sizeof(((Book *)0)->title);
-        const size_t author_field_width = sizeof(((Book *)0)->author);
-        const size_t publisher_field_width = sizeof(((Book *)0)->publisher);
-        const size_t category_field_width = 2;
-        const size_t total_field_width = 6;
-        const size_t borrowed_field_width = 6;
-        const size_t borrow_count_field_width = 6;
-        const size_t category_offset = isbn_field_width + title_field_width + author_field_width + publisher_field_width;
-        const size_t total_offset = category_offset + category_field_width;
-        const size_t borrowed_offset = total_offset + total_field_width;
-        const size_t borrow_count_offset = borrowed_offset + borrowed_field_width;
-        const size_t min_record_width = borrow_count_offset + borrow_count_field_width;
-        line[strcspn(line, "\n")] = '\0';   
-        if (!has_required_width(line, min_record_width)) {
+    int loaded_count = 0;
+    int skipped_count = 0;
+    const size_t book_isbn_w = sizeof(((Book *)0)->isbn);
+    const size_t book_title_w = sizeof(((Book *)0)->title);
+    const size_t book_author_w = sizeof(((Book *)0)->author);
+    const size_t book_publisher_w = sizeof(((Book *)0)->publisher);
+    const size_t book_cat_w = 2;
+    const size_t book_total_w = 6;
+    const size_t book_borrowed_w = 6;
+    const size_t book_borrowcnt_w = 6;
+    const size_t book_cat_off = book_isbn_w + book_title_w + book_author_w + book_publisher_w;
+    const size_t book_total_off = book_cat_off + book_cat_w;
+    const size_t book_borrowed_off = book_total_off + book_total_w;
+    const size_t book_borrowcnt_off = book_borrowed_off + book_borrowed_w;
+    const size_t book_line_min_width = book_borrowcnt_off + book_borrowcnt_w;
+
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        size_t L;
+        line[strcspn(line, "\n")] = '\0';
+        while ((L = strlen(line)) > 0 && line[L - 1] == '\r') {
+            line[L - 1] = '\0';
+        }
+        /* 不足固定宽时在缓冲区末尾补空格，避免尾部少空格导致整条被丢弃（须 len+1 < sizeof(line)）。 */
+        L = strlen(line);
+        while (L < book_line_min_width && L + 1 < sizeof(line)) {
+            line[L++] = ' ';
+        }
+        line[L] = '\0';
+        if (line[strspn(line, " \t")] == '\0') {
+            continue;
+        }
+        if (!has_required_width(line, book_line_min_width)) {
+            skipped_count++;
             continue;
         }
         Book *book = (Book *)malloc(sizeof(Book));
         if (book == NULL) {
+            skipped_count++;
             continue;
         }
         memset(book, 0, sizeof(Book));
-        copy_fixed_field(book->isbn, sizeof(book->isbn), line, isbn_field_width);
-        copy_fixed_field(book->title, sizeof(book->title), line + isbn_field_width, title_field_width);
-        copy_fixed_field(book->author, sizeof(book->author), line + isbn_field_width + title_field_width, author_field_width);
-        copy_fixed_field(book->publisher, sizeof(book->publisher), line + isbn_field_width + title_field_width + author_field_width, publisher_field_width);
+        copy_fixed_field(book->isbn, sizeof(book->isbn), line, book_isbn_w);
+        common_trim_inplace(book->isbn);
+        copy_fixed_field(book->title, sizeof(book->title), line + book_isbn_w, book_title_w);
+        copy_fixed_field(book->author, sizeof(book->author), line + book_isbn_w + book_title_w, book_author_w);
+        copy_fixed_field(book->publisher, sizeof(book->publisher), line + book_isbn_w + book_title_w + book_author_w,
+                          book_publisher_w);
         char cat_str[3] = {0};
-        copy_fixed_field(cat_str, sizeof(cat_str), line + category_offset, category_field_width);
+        copy_fixed_field(cat_str, sizeof(cat_str), line + book_cat_off, book_cat_w);
         if (!parse_int_field(cat_str, (int *)&book->category)) {
             free(book);
+            skipped_count++;
             continue;
         }
         book->total = 0;
         book->borrowed = 0;
         book->borrow_count = 0;
         char total_str[7] = {0};
-        copy_fixed_field(total_str, sizeof(total_str), line + total_offset, total_field_width);
+        copy_fixed_field(total_str, sizeof(total_str), line + book_total_off, book_total_w);
         if (!parse_int_field(total_str, &book->total)) {
             free(book);
+            skipped_count++;
             continue;
         }
         char borrowed_str[7] = {0};
-        copy_fixed_field(borrowed_str, sizeof(borrowed_str), line + borrowed_offset, borrowed_field_width);
+        copy_fixed_field(borrowed_str, sizeof(borrowed_str), line + book_borrowed_off, book_borrowed_w);
         if (!parse_int_field(borrowed_str, &book->borrowed)) {
             free(book);
+            skipped_count++;
             continue;
         }
         char borrow_count_str[7] = {0};
-        copy_fixed_field(borrow_count_str, sizeof(borrow_count_str), line + borrow_count_offset, borrow_count_field_width);
+        copy_fixed_field(borrow_count_str, sizeof(borrow_count_str), line + book_borrowcnt_off,
+                         book_borrowcnt_w);
         if (!parse_int_field(borrow_count_str, &book->borrow_count)) {
             free(book);
+            skipped_count++;
             continue;
         }
         if (book->isbn[0] == '\0') {
             free(book);
+            skipped_count++;
             continue;
         }
         if (!common_dlist_push_front((void **)&book_head, book, offsetof(Book, prev), offsetof(Book, next)) ||
@@ -358,6 +394,7 @@ static void load_book_data(void){
                                     offsetof(Book, prev_hash), offsetof(Book, next_hash))) {
             (void)common_slist_remove_node((void **)&book_head, book, offsetof(Book, prev), offsetof(Book, next));
             free(book);
+            skipped_count++;
             continue;
         }
         if (loaded_count < INT_MAX) {
@@ -366,6 +403,14 @@ static void load_book_data(void){
     }
     fclose(fp);
     book_count = loaded_count;
+    common_style_println(COMMON_STYLE_HINT, "已从 book.txt 载入 %d 本图书。", loaded_count);
+    if (skipped_count > 0) {
+        common_style_println(COMMON_STYLE_WARNING,
+                            "另有 %d 行书目未能载入（行不足 %zu 列被截断、或分类/总册等数字字段无法解析、或入库失败）；"
+                            "与借阅关联时还会出现「图书不存在」的提示。可用「保存书目」或由程序写出的格式对照修正。",
+                            skipped_count,
+                            book_line_min_width);
+    }
 }
 
 /* 从 records.txt 加载借阅记录，并关联到账户链、图书链及记录哈希索引。 */

@@ -396,7 +396,13 @@ int login_account(void)
             common_style_println(COMMON_STYLE_WARNING, "密码错误，请重新输入密码");
             continue;
         }
-        common_style_println(COMMON_STYLE_SUCCESS, "登录成功，欢迎用户 %s", new_account->username);
+        {
+            Account *prev_session = current_user;
+            if (prev_session != NULL && prev_session != found) {
+                common_style_println(COMMON_STYLE_HINT, "原账户「%s」已退出登录。", prev_session->username);
+            }
+        }
+        common_style_println(COMMON_STYLE_SUCCESS, "登录成功，欢迎用户 %s", found->username);
         current_user = found;
         account_banner_session_ok = 1;
         free(new_account);

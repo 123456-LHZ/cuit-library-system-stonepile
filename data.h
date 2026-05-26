@@ -17,6 +17,7 @@ typedef enum {
 	BOOK_CAT_ECONOMICS,    /* 经济 */
 	BOOK_CAT_OTHER         /* 其他 */
 } BookCategory;
+
 typedef struct book {
 	char isbn[30];         //图书的唯一的isbn编号
 	char title[100];       //图书的名字

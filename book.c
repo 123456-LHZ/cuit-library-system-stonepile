@@ -159,10 +159,10 @@ void book_print_profile_table(const Book *book, const char *title_banner, int in
     common_update_table_width(&widths[0], total_label);
     common_update_table_width(&widths[0], "外借在册");
     common_update_table_width(&widths[0], "累计借出次数");
-    common_update_table_width(&widths[1], book->isbn);
-    common_update_table_width(&widths[1], book->title);
-    common_update_table_width(&widths[1], book->author);
-    common_update_table_width(&widths[1], book->publisher);
+    common_update_table_width_trimmed(&widths[1], book->isbn);
+    common_update_table_width_trimmed(&widths[1], book->title);
+    common_update_table_width_trimmed(&widths[1], book->author);
+    common_update_table_width_trimmed(&widths[1], book->publisher);
     common_update_table_width(&widths[1], book_category_name(book->category));
     common_update_table_width(&widths[1], tbuf);
     common_update_table_width(&widths[1], bbuf);
@@ -175,10 +175,18 @@ void book_print_profile_table(const Book *book, const char *title_banner, int in
     common_table_row_wrapped(2, hdr, widths);
     common_table_border(widths, 2, "├", "┼", "┤");
     {
-        const char *row1[] = { "书号（ISBN）", book->isbn };
-        const char *row2[] = { "书名", book->title };
-        const char *row3[] = { "作者", book->author };
-        const char *row4[] = { "出版社", book->publisher };
+        char disp_isbn[sizeof(((Book *)0)->isbn) + 8];
+        char disp_title[sizeof(((Book *)0)->title) + 12];
+        char disp_author[sizeof(((Book *)0)->author) + 8];
+        char disp_pub[sizeof(((Book *)0)->publisher) + 8];
+        common_trimmed_copy(disp_isbn, sizeof(disp_isbn), book->isbn);
+        common_trimmed_copy(disp_title, sizeof(disp_title), book->title);
+        common_trimmed_copy(disp_author, sizeof(disp_author), book->author);
+        common_trimmed_copy(disp_pub, sizeof(disp_pub), book->publisher);
+        const char *row1[] = { "书号（ISBN）", disp_isbn };
+        const char *row2[] = { "书名", disp_title };
+        const char *row3[] = { "作者", disp_author };
+        const char *row4[] = { "出版社", disp_pub };
         const char *row5[] = { "分类", book_category_name(book->category) };
         const char *row6[] = { total_label, tbuf };
         const char *row7[] = { "外借在册", bbuf };
@@ -295,7 +303,7 @@ static int book_apply_step(int step, const char *buffer, void *userdata)
         while (endptr != NULL && *endptr != '\0' && (*endptr == ' ' || *endptr == '\t'))
             endptr++;
         if (endptr == buffer || (endptr != NULL && *endptr != '\0') || cat < (long)BOOK_CAT_LITERATURE || cat > (long)BOOK_CAT_OTHER) {
-        common_style_println(COMMON_STYLE_WARNING, "分类请输入 1-7 之间的整数。");
+            common_style_println(COMMON_STYLE_WARNING, "分类请输入 1-7 之间的整数。");
             return 0;
         }
         book->category = (BookCategory)cat;
@@ -397,6 +405,14 @@ static void book_print_old_new_compare_table(const Book *before, const Book *aft
     char n1b[16], n1a[16], n2b[16], n2a[16], n3b[16], n3a[16];
     const char *hdr[] = { "项目", "修改前", "修改后" };
     const char *r1[3], *r2[3], *r3[3], *r4[3], *r5[3], *r6[3], *r7[3], *r8[3];
+    char b_isbn[sizeof(before->isbn) + 8];
+    char a_isbn[sizeof(after->isbn) + 8];
+    char b_tit[sizeof(before->title) + 12];
+    char a_tit[sizeof(after->title) + 12];
+    char b_au[sizeof(before->author) + 8];
+    char a_au[sizeof(after->author) + 8];
+    char b_pub[sizeof(before->publisher) + 8];
+    char a_pub[sizeof(after->publisher) + 8];
     int i;
     if (before == NULL || after == NULL) {
         return;
@@ -405,17 +421,17 @@ static void book_print_old_new_compare_table(const Book *before, const Book *aft
         common_update_table_width(&widths[i], hdr[i]);
     }
     common_update_table_width(&widths[0], "书号（ISBN）");
-    common_update_table_width(&widths[1], before->isbn);
-    common_update_table_width(&widths[2], after->isbn);
+    common_update_table_width_trimmed(&widths[1], before->isbn);
+    common_update_table_width_trimmed(&widths[2], after->isbn);
     common_update_table_width(&widths[0], "书名");
-    common_update_table_width(&widths[1], before->title);
-    common_update_table_width(&widths[2], after->title);
+    common_update_table_width_trimmed(&widths[1], before->title);
+    common_update_table_width_trimmed(&widths[2], after->title);
     common_update_table_width(&widths[0], "作者");
-    common_update_table_width(&widths[1], before->author);
-    common_update_table_width(&widths[2], after->author);
+    common_update_table_width_trimmed(&widths[1], before->author);
+    common_update_table_width_trimmed(&widths[2], after->author);
     common_update_table_width(&widths[0], "出版社");
-    common_update_table_width(&widths[1], before->publisher);
-    common_update_table_width(&widths[2], after->publisher);
+    common_update_table_width_trimmed(&widths[1], before->publisher);
+    common_update_table_width_trimmed(&widths[2], after->publisher);
     common_update_table_width(&widths[0], "分类");
     common_update_table_width(&widths[1], book_category_name(before->category));
     common_update_table_width(&widths[2], book_category_name(after->category));
@@ -435,10 +451,18 @@ static void book_print_old_new_compare_table(const Book *before, const Book *aft
     common_update_table_width(&widths[1], tbuf);
     common_update_table_width(&widths[2], bbuf);
 
-    r1[0] = "书号（ISBN）"; r1[1] = before->isbn;          r1[2] = after->isbn;
-    r2[0] = "书名";       r2[1] = before->title;          r2[2] = after->title;
-    r3[0] = "作者";       r3[1] = before->author;        r3[2] = after->author;
-    r4[0] = "出版社";     r4[1] = before->publisher;     r4[2] = after->publisher;
+    common_trimmed_copy(b_isbn, sizeof(b_isbn), before->isbn);
+    common_trimmed_copy(a_isbn, sizeof(a_isbn), after->isbn);
+    common_trimmed_copy(b_tit, sizeof(b_tit), before->title);
+    common_trimmed_copy(a_tit, sizeof(a_tit), after->title);
+    common_trimmed_copy(b_au, sizeof(b_au), before->author);
+    common_trimmed_copy(a_au, sizeof(a_au), after->author);
+    common_trimmed_copy(b_pub, sizeof(b_pub), before->publisher);
+    common_trimmed_copy(a_pub, sizeof(a_pub), after->publisher);
+    r1[0] = "书号（ISBN）"; r1[1] = b_isbn; r1[2] = a_isbn;
+    r2[0] = "书名";         r2[1] = b_tit;  r2[2] = a_tit;
+    r3[0] = "作者";         r3[1] = b_au;   r3[2] = a_au;
+    r4[0] = "出版社";       r4[1] = b_pub;  r4[2] = a_pub;
     r5[0] = "分类";       r5[1] = book_category_name(before->category);
     r5[2] = book_category_name(after->category);
     snprintf(n1b, sizeof(n1b), "%d", before->total);
@@ -774,19 +798,19 @@ int search_book_by_keyword(const char *keyword, int admin_table){
         Book *b = book_scores[i].book;
         if (admin_view) {
             common_update_table_width_int(&widths[0], i + 1);
-            common_update_table_width(&widths[1], b->isbn);
-            common_update_table_width(&widths[2], b->title);
-            common_update_table_width(&widths[3], b->author);
-            common_update_table_width(&widths[4], b->publisher);
+            common_update_table_width_trimmed(&widths[1], b->isbn);
+            common_update_table_width_trimmed(&widths[2], b->title);
+            common_update_table_width_trimmed(&widths[3], b->author);
+            common_update_table_width_trimmed(&widths[4], b->publisher);
             common_update_table_width(&widths[5], book_category_name(b->category));
             common_update_table_width_int(&widths[6], b->total);
             common_update_table_width_int(&widths[7], b->borrowed);
             common_update_table_width_int(&widths[8], b->borrow_count);
         } else {
-            common_update_table_width(&widths[0], b->isbn);
-            common_update_table_width(&widths[1], b->title);
-            common_update_table_width(&widths[2], b->author);
-            common_update_table_width(&widths[3], b->publisher);
+            common_update_table_width_trimmed(&widths[0], b->isbn);
+            common_update_table_width_trimmed(&widths[1], b->title);
+            common_update_table_width_trimmed(&widths[2], b->author);
+            common_update_table_width_trimmed(&widths[3], b->publisher);
             common_update_table_width(&widths[4], book_category_name(b->category));
         }
     }
@@ -817,15 +841,23 @@ int search_book_by_keyword(const char *keyword, int admin_table){
         char rankbuf[16], buf6[16], buf7[16], buf8[16];
         const char *row[9];
         if (admin_view) {
+            char dis_isbn[sizeof(b->isbn) + 8];
+            char dis_tit[sizeof(b->title) + 12];
+            char dis_au[sizeof(b->author) + 8];
+            char dis_pub[sizeof(b->publisher) + 8];
             snprintf(rankbuf, sizeof(rankbuf), "%d", i + 1);
             snprintf(buf6, sizeof(buf6), "%d", b->total);
             snprintf(buf7, sizeof(buf7), "%d", b->borrowed);
             snprintf(buf8, sizeof(buf8), "%d", b->borrow_count);
+            common_trimmed_copy(dis_isbn, sizeof(dis_isbn), b->isbn);
+            common_trimmed_copy(dis_tit, sizeof(dis_tit), b->title);
+            common_trimmed_copy(dis_au, sizeof(dis_au), b->author);
+            common_trimmed_copy(dis_pub, sizeof(dis_pub), b->publisher);
             row[0] = rankbuf;
-            row[1] = b->isbn;
-            row[2] = b->title;
-            row[3] = b->author;
-            row[4] = b->publisher;
+            row[1] = dis_isbn;
+            row[2] = dis_tit;
+            row[3] = dis_au;
+            row[4] = dis_pub;
             row[5] = book_category_name(b->category);
             row[6] = buf6;
             row[7] = buf7;
@@ -837,16 +869,16 @@ int search_book_by_keyword(const char *keyword, int admin_table){
                 avail = 0;
             printf("│");
             printf(" ");
-            common_print_field(b->isbn, widths[0]);
+            common_print_field_trimmed(b->isbn, widths[0]);
             printf(" │");
             printf(" ");
-            common_print_field(b->title, widths[1]);
+            common_print_field_trimmed(b->title, widths[1]);
             printf(" │");
             printf(" ");
-            common_print_field(b->author, widths[2]);
+            common_print_field_trimmed(b->author, widths[2]);
             printf(" │");
             printf(" ");
-            common_print_field(b->publisher, widths[3]);
+            common_print_field_trimmed(b->publisher, widths[3]);
             printf(" │");
             printf(" ");
             common_print_field(book_category_name(b->category), widths[4]);

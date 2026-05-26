@@ -475,8 +475,8 @@ static int print_payable_records(Account *account)
             count++;
             format_payment_amount(record->fine, fine_text, sizeof(fine_text));
             update_table_width(&widths[1], record->id);
-            update_table_width(&widths[2], record->book ? record->book->isbn : "未知");
-            update_table_width(&widths[3], record->book ? record->book->title : "未知");
+            common_update_table_width_trimmed(&widths[2], record->book ? record->book->isbn : "未知");
+            common_update_table_width_trimmed(&widths[3], record->book ? record->book->title : "未知");
             update_table_width(&widths[4], format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text)));
             update_table_width(&widths[5], format_time_safe(record->return_time, return_time_text, sizeof(return_time_text)));
             update_table_width(&widths[6], "待缴纳");
@@ -509,8 +509,12 @@ static int print_payable_records(Account *account)
                 snprintf(cnt, sizeof(cnt), "%d", count);
                 row[0] = cnt;
                 row[1] = record->id;
-                row[2] = record->book ? record->book->isbn : "未知";
-                row[3] = record->book ? record->book->title : "未知";
+                char dis_isbn[40];
+                char dis_title[120];
+                common_trimmed_copy(dis_isbn, sizeof(dis_isbn), record->book ? record->book->isbn : "未知");
+                common_trimmed_copy(dis_title, sizeof(dis_title), record->book ? record->book->title : "未知");
+                row[2] = dis_isbn;
+                row[3] = dis_title;
                 row[4] = format_time_safe(record->borrow_time, borrow_time_text, sizeof(borrow_time_text));
                 row[5] = format_time_safe(record->return_time, return_time_text, sizeof(return_time_text));
                 row[6] = "待缴纳";

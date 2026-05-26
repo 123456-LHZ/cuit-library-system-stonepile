@@ -4,6 +4,7 @@
  * 依赖：file_io、account、book、borrow、data_stats、system_maintenance。
  */
 #include "common.h"
+
 #include "file_io.h"
 #include "account.h"
 #include "book.h"
@@ -95,7 +96,7 @@ void main_menu(void)
         common_print_menu_item(3, "管理员操作");
         common_print_menu_exit("退出系统");
         common_print_menu_end();
-        common_print_menu_tip("惯例：绿色=成功，黄色=注意，红色=错误；[0]=退出/返回。[1] 读者账户；[2] 读者借阅；[3] 管理员（图书/账户/借阅/统计/维护，子菜单操作）需管理员登录。");
+        common_print_menu_tip("惯例：绿色=成功，黄色=注意，红色=错误；[0]=退出/返回。[1] 读者账户；[2] 读者借阅（含图书数据统计四项）；[3] 管理员（图书/账户/借阅/统计/维护）需管理员登录。");
         switch (read_menu_choice()) {
         case 1:
             account_menu();

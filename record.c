@@ -217,7 +217,7 @@ int finalize_return_record(BorrowRecord* record,time_t return_time,double fine){
 
 /* 创建并保存一条借阅记录 */
 int create_borrow_record(BorrowRecord* record){
-    int ret;
+    int ret;//错误码
     if(record==NULL||record->book==NULL||record->account==NULL){
         return ERR_PARAM;
     }
@@ -239,13 +239,14 @@ int create_borrow_record(BorrowRecord* record){
     record->account->total_borrow_count++;
     record->book->borrowed++;
     record->book->borrow_count++;
-
+/* 插入借阅记录到总表 */
     ret = insert_borrow_record_to_list(record);
     if(ret!=ERR_OK){
         rollback_borrow_stats(record);
         borrow_record_count--;
         return ret;
     }
+/* 插入借阅记录到哈希表 */
     ret = insert_borrow_record_to_hash(record);
     if(ret!=ERR_OK){
         common_slist_remove_node(
@@ -258,6 +259,7 @@ int create_borrow_record(BorrowRecord* record){
         borrow_record_count--;
         return ret;
     }
+/* 插入借阅记录到图书 */
     ret = insert_borrow_record_to_book(record->book,record);
     if(ret!=ERR_OK){
         remove_borrow_record(record);
@@ -265,6 +267,7 @@ int create_borrow_record(BorrowRecord* record){
         borrow_record_count--;
         return ret;
     }
+/* 插入借阅记录到账户 */
     ret = insert_borrow_record_to_account(record->account,record);
     if(ret!=ERR_OK){
         remove_borrow_record_from_book(record->book,record);
