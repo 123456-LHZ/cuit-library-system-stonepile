@@ -1019,11 +1019,12 @@ static void book_admin_handle_choice(int choice)
 *************************************************/
 int book_menu(void)
 {
-    Account *user = account_get_current_user();
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_warning("您没有权限访问此功能,请使用管理员账户登录");
-        common_wait_for_continue(NULL);
-        return ERR_PERMISSION;
+    {
+        int need = account_require_admin();
+        if (need != ERR_OK) {
+            common_wait_for_continue(NULL);
+            return need;
+        }
     }
     while (1) {
         int choice;

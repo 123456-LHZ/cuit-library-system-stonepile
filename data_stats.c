@@ -699,7 +699,6 @@ int list_books(int admin_table)
 }
 static void data_stats_handle_choice(int choice)
 {
-    Account *user = account_get_current_user();
     switch (choice) {
     case 1:
         show_top_borrowed_books(10);
@@ -718,8 +717,7 @@ static void data_stats_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     case 5:
-        if (check_account_status(user, 1) != ERR_OK) {
-            common_print_error("需要管理员权限，请先以管理员登录。");
+        if (account_require_admin() != ERR_OK) {
             common_wait_for_continue(NULL);
             break;
         }
@@ -727,8 +725,7 @@ static void data_stats_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     case 6:
-        if (check_account_status(user, 1) != ERR_OK) {
-            common_print_error("需要管理员权限，请先以管理员登录。");
+        if (account_require_admin() != ERR_OK) {
             common_wait_for_continue(NULL);
             break;
         }
@@ -736,8 +733,7 @@ static void data_stats_handle_choice(int choice)
         common_wait_for_continue(NULL);
         break;
     case 7:
-        if (check_account_status(user, 1) != ERR_OK) {
-            common_print_error("需要管理员权限，请先以管理员登录。");
+        if (account_require_admin() != ERR_OK) {
             common_wait_for_continue(NULL);
             break;
         }
@@ -780,9 +776,7 @@ void data_stats_reader_menu(void)
 *************************************************/
 void data_stats_menu(void)
 {
-    Account *user = account_get_current_user();
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_error("需要管理员权限，请先以管理员登录后再使用数据统计管理。");
+    if (account_require_admin() != ERR_OK) {
         common_wait_for_continue(NULL);
         return;
     }

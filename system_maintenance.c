@@ -406,13 +406,7 @@ static void cleanup_returned_records(void)
 /* ==================== 4. 修改管理员密码 ==================== */
 static void change_admin_password(void)
 {
-    Account *user = account_get_current_user();
-    if (user == NULL) {
-        common_print_warning("请先登录管理员账户后再进入维护菜单。");
-        return;
-    }
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_error("需要管理员权限方能执行维护操作。");
+    if (account_require_admin() != ERR_OK) {
         return;
     }
     update_account_password(); // 更新当前管理员密码
@@ -451,9 +445,7 @@ static void system_maintenance_handle_choice(int choice)
 *************************************************/
 void system_maintenance_menu(void)
 {
-    Account *user = account_get_current_user();
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_error("需要管理员权限，请先以管理员登录后再使用系统维护。");
+    if (account_require_admin() != ERR_OK) {
         common_wait_for_continue(NULL);
         return;
     }

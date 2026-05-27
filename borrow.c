@@ -239,7 +239,7 @@ int borrow_book(const char *isbn){
         return ERR_PARAM;
     }
     current_user = account_get_current_user();
-    if(current_user==NULL){
+    if (current_user == NULL) {
         return ERR_NOT_LOGIN;
     }
     Book* book = find_book_by_isbn(isbn);
@@ -295,8 +295,7 @@ int return_book(const char *isbn){
         return ERR_PARAM;
     }
     current_user = account_get_current_user();
-    if(current_user==NULL){
-        common_style_println(COMMON_STYLE_WARNING, "还未登录，请先登录");
+    if (current_user == NULL) {
         return ERR_NOT_LOGIN;
     }
     Book* book = find_book_by_isbn(isbn);
@@ -331,8 +330,7 @@ int return_book(const char *isbn){
 /* 查看当前读者的借阅记录（表格形式） */
 int list_my_borrow_records(){
     Account *current_user = account_get_current_user();
-    if(current_user==NULL){
-        common_style_println(COMMON_STYLE_WARNING, "还未登录，请先登录");
+    if (current_user == NULL) {
         return ERR_NOT_LOGIN;
     }
     int count=0;
@@ -897,11 +895,12 @@ static void borrow_admin_handle_choice(int choice)
 *************************************************/
 int admin_borrow_menu(void)
 {
-    Account *user = account_get_current_user();
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_error("需要管理员权限，请先以管理员登录后再使用借阅管理。");
-        common_wait_for_continue(NULL);
-        return ERR_PERMISSION;
+    {
+        int need = account_require_admin();
+        if (need != ERR_OK) {
+            common_wait_for_continue(NULL);
+            return need;
+        }
     }
 
     while (1) {
@@ -922,6 +921,16 @@ int admin_borrow_menu(void)
         }
         borrow_admin_handle_choice(c);
     }
+}
+
+/* 未登录则打印统一提示并等待继续，返回 0；已登录返回 1 */
+static int borrow_menu_require_login(void)
+{
+    if (account_require_login() != ERR_OK) {
+        common_wait_for_continue(NULL);
+        return 0;
+    }
+    return 1;
 }
 
 /*************************************************
@@ -946,6 +955,9 @@ void borrow_menu(void){
         common_print_menu_tip("借/还书、罚款、订单需登录；搜索、书目浏览与图书数据统计无需管理员。[0]=返回主菜单");
         switch(input_int("请选择你要进行的操作（0-8）：", 0, 8, "输入错误，请输入0-8。")){
             case 1:
+                if (!borrow_menu_require_login()) {
+                    break;
+                }
                 if (input_string_ex("请输入你要借阅的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
                     || isbn[0] == '\0') {
                     common_style_println(COMMON_STYLE_HINT, "已取消借阅。");
@@ -956,6 +968,9 @@ void borrow_menu(void){
                 common_wait_for_continue(NULL);
                 break;
             case 2:
+                if (!borrow_menu_require_login()) {
+                    break;
+                }
                 if (input_string_ex("请输入你要归还的图书的ISBN（直接回车可取消）：", isbn, sizeof(isbn), 1, "读取输入失败。") <= 0
                     || isbn[0] == '\0') {
                     common_style_println(COMMON_STYLE_HINT, "已取消归还。");
@@ -966,6 +981,9 @@ void borrow_menu(void){
                 common_wait_for_continue(NULL);
                 break;
             case 3:
+                if (!borrow_menu_require_login()) {
+                    break;
+                }
                 list_my_borrow_records();
                 common_wait_for_continue(NULL);
                 break;
@@ -989,10 +1007,16 @@ void borrow_menu(void){
                 data_stats_reader_menu();
                 break;
             case 7:
+                if (!borrow_menu_require_login()) {
+                    break;
+                }
                 payment_menu();
                 common_wait_for_continue(NULL);
                 break;
             case 8:
+                if (!borrow_menu_require_login()) {
+                    break;
+                }
                 list_my_payment_orders();
                 common_wait_for_continue(NULL);
                 break;

@@ -14,8 +14,6 @@
 #include <errno.h>
 static int account_next_id = 0;//账户自增ID
 static int account_initialized = 0;//账户模块是否初始化
-/* 菜单会话行是否展示当前账户（1：有会话；退出登录后置 0。模块首次就绪时若有默认 current_user 则置 1）。 */
-static int account_banner_session_ok = 0;
 /* 无数据文件时堆上创建的默认 admin；仅从磁盘加载账户时保持为 NULL。 */
 static Account *g_builtin_default_account = NULL;//默认管理员账户
 /*将角色转换为字符串*/
@@ -162,29 +160,19 @@ static void ensure_account_initialized(void)
             }
         }
         account_next_id = max_id;
-        if (first_admin != NULL) {
-            if (current_user == NULL) {
-                current_user = first_admin;
-            }
-        } else {
+        if (first_admin == NULL) {
             char idbuf[sizeof(((Account *)0)->id)];
             account_next_id++;
             snprintf(idbuf, sizeof(idbuf), "%d", account_next_id);
-            current_user = account_install_admin_with_template("admin", "admin", idbuf, 0);
+            (void)account_install_admin_with_template("admin", "admin", idbuf, 0);
             common_print_warning(
                 "未发现管理员（role=1）：已按默认模板补充管理员 admin（初始密码 admin），请登录后尽快修改密码。");
         }
     } else {
         account_install_admin_with_template("admin", "admin", "0", 1);
         account_next_id = 0;
-        if (current_user == NULL) {
-            current_user = g_builtin_default_account;//如果当前用户为空，则设置为默认管理员账户
-        }
     }
-    account_banner_session_ok = (current_user != NULL);
-    if (current_user != NULL) {
-        account_initialized = 1;
-    }
+    account_initialized = 1;
 }
 /* 设置账户的下一个 ID */
 void account_set_next_id(int next_id)
@@ -210,7 +198,6 @@ static const char *account_prompt_step(int step)
 static int account_apply_step(int step, const char *buffer, void *userdata)
 {
     Account *account = (Account *)userdata;
-
     switch (step) {
     case 0:
         snprintf(account->username, sizeof(account->username), "%s", buffer);
@@ -231,26 +218,54 @@ static int account_username_match(const void *node, const void *key)//比较用�
     const char *username = (const char *)key;
     return common_str_equal_trimmed(a->username, username);
 }
-/* 获取当前登录用户 （封装了全局变量current_user）*/
+/* 获取当前登录用户（仅 login_account 成功后非空；不自动补管理员） */
 Account* account_get_current_user(void)
 {
     ensure_account_initialized();
-    /*在当前用户为空且账户头不为空时，找到第一个管理员账户*/
-    if (current_user == NULL && account_head != NULL) {
-        Account *first_admin = NULL;
-        Account *first_account = account_head;
-        Account *current = account_head;
-        while (current != NULL) {
-            if (current->role == 1) {
-                first_admin = current;
-                break;
-            }
-            current = current->next;
-        }
-        current_user = (first_admin != NULL) ? first_admin : first_account;
-    }
     return current_user;
 }
+
+static const char ACCOUNT_MSG_LOGIN_REQUIRED[] =
+    "请先登录后再进行此操作。请从主菜单「登录 / 账户」进入并完成登录。";
+static const char ACCOUNT_MSG_ADMIN_REQUIRED[] =
+    "请先以管理员身份登录后再进行此操作。请从主菜单「登录 / 账户」登录管理员账户。";
+static const char ACCOUNT_MSG_ADMIN_ONLY[] =
+    "权限不足：此功能仅限管理员使用。请使用管理员账户登录。";
+
+const char *account_login_required_message(void)
+{
+    return ACCOUNT_MSG_LOGIN_REQUIRED;
+}
+
+void account_print_login_required(void)
+{
+    common_print_warning(ACCOUNT_MSG_LOGIN_REQUIRED);
+}
+
+int account_require_login(void)
+{
+    ensure_account_initialized();
+    if (current_user == NULL) {
+        account_print_login_required();
+        return ERR_NOT_LOGIN;
+    }
+    return ERR_OK;
+}
+
+int account_require_admin(void)
+{
+    ensure_account_initialized();
+    if (current_user == NULL) {
+        common_print_warning(ACCOUNT_MSG_ADMIN_REQUIRED);
+        return ERR_NOT_LOGIN;
+    }
+    if (current_user->role != 1) {
+        common_print_error(ACCOUNT_MSG_ADMIN_ONLY);
+        return ERR_PERMISSION;
+    }
+    return ERR_OK;
+}
+
 /* 检查当前用户权限 */
 int account_check_permission(Account *account, int required_role)
 {
@@ -404,7 +419,6 @@ int login_account(void)
         }
         common_style_println(COMMON_STYLE_SUCCESS, "登录成功，欢迎用户 %s", found->username);
         current_user = found;
-        account_banner_session_ok = 1;
         free(new_account);
         return ERR_OK;
     }
@@ -414,7 +428,6 @@ void logout_account(void)
 {
     ensure_account_initialized();
     current_user = NULL;
-    account_banner_session_ok = 0;
 }
 static void account_username_display_short(const char *username, int keep_chars, char *out, size_t outsz)
 {
@@ -468,10 +481,9 @@ void account_print_menu_session_row(void)
     printf("║");
     common_style_end();
     printf("  ");
-    if (!account_banner_session_ok || current_user == NULL) {
-        const char *msg = "尚未登录，请从主菜单「登录 / 账户」进入并完成登录。";
+    if (current_user == NULL) {
         common_style_begin(COMMON_STYLE_HINT);
-        common_print_field(msg, width);
+        common_print_field(account_login_required_message(), width);
         common_style_end();
     } else {
         const char *role_txt = current_user->role == 1 ? "管理员" : "读者";
@@ -503,8 +515,7 @@ int update_account_password(void)
     char confirm_pwd[50];
     int phase = 0;
     if (current_user == NULL) {
-        common_style_println(COMMON_STYLE_WARNING, "请先登录。");
-        return ERR_PERMISSION;
+        return ERR_NOT_LOGIN;
     }
     /*循环输入旧密码*/
     while (1) {
@@ -939,7 +950,6 @@ int delete_account(Account *account)
                 offsetof(Account, next_hash))) {
             if (account == current_user) {
                 current_user = NULL;
-                account_banner_session_ok = 0;
             }
             account_count--;
             free(account);
@@ -1130,11 +1140,12 @@ static void account_admin_handle_choice(int choice)
 *************************************************/
 static int account_admin_menu(void)
 {
-    ensure_account_initialized();
-    if (check_account_status(current_user, 1) != ERR_OK) {
-        common_print_warning("您没有权限访问此功能,请使用管理员账户登录");
-        common_wait_for_continue(NULL);
-        return ERR_PERMISSION;
+    {
+        int need = account_require_admin();
+        if (need != ERR_OK) {
+            common_wait_for_continue(NULL);
+            return need;
+        }
     }
     while (1) {
         int choice;
@@ -1170,7 +1181,7 @@ int account_admin_operation_menu(void)
 *************************************************/
 void account_menu(void)
 {
-    ensure_account_initialized();
+     ensure_account_initialized();
     while (1) {
         int choice;
         common_print_title("登录 / 账户");
@@ -1192,8 +1203,7 @@ void account_menu(void)
             common_wait_for_continue(NULL);
             break;
         case 3: {
-            Account *logged = account_get_current_user();
-            if (logged == NULL) {
+            if (current_user == NULL) {
                 common_print_hint("当前无登录会话，无需退出。");
                 common_wait_for_continue(NULL);
                 break;
@@ -1209,6 +1219,10 @@ void account_menu(void)
             break;
         }
         case 4:
+            if (account_require_login() != ERR_OK) {
+                common_wait_for_continue(NULL);
+                break;
+            }
             update_account_password();
             common_wait_for_continue(NULL);
             break;

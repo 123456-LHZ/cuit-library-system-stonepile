@@ -775,11 +775,11 @@ static int print_payment_order_table(Account *filter_account, int *status_change
 /* 当前登录用户查看自己的订单列表，若有订单刚过期则保存 */
 int list_my_payment_orders(void)
 {
-    Account *account = account_get_current_user();
+    Account *account;
     int status_changed = 0;
     int count;
+    account = account_get_current_user();
     if (account == NULL) {
-        common_print_warning("请先登录后再查看支付订单。");
         return ERR_NOT_LOGIN;
     }
     count = print_payment_order_table(account, &status_changed);
@@ -819,7 +819,6 @@ int payment_menu(void)
 {
     Account *account = account_get_current_user();
     if (account == NULL) {
-        common_print_error("请先登录账户后再处理罚款支付。");
         return ERR_NOT_LOGIN;
     }
     while (1) {

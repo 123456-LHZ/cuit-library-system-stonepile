@@ -35,14 +35,7 @@ static int read_menu_choice(void)
 *************************************************/
 static void admin_operation_menu(void)
 {
-    Account *user = account_get_current_user();
-    if (user == NULL) {
-        common_print_warning("请先登录管理员账户。");
-        common_wait_for_continue(NULL);
-        return;
-    }
-    if (check_account_status(user, 1) != ERR_OK) {
-        common_print_error("权限不足：管理员操作仅允许管理员账户进入。");
+    if (account_require_admin() != ERR_OK) {
         common_wait_for_continue(NULL);
         return;
     }
