@@ -620,7 +620,6 @@ int list_borrow_records_by_book(const char *isbn){
     common_style_println(COMMON_STYLE_HINT, "共 %d 条记录", count);
     return ERR_OK;
 }
-
 /* 列出逾期未还排行（管理员功能，表格形式） */
 int list_overdue_records(void)
 {
@@ -695,7 +694,6 @@ int admin_borrow_stats(void)
     Book *b;
     Account *a;
     BorrowRecord *r;
-
     char val[22][128];
     const char *lab_a[5];
     const char *v_a[5];
