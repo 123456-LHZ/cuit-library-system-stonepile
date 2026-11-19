@@ -1,10 +1,8 @@
 #pragma once
-
 /*
  * 错误码约定：业务函数返回 int，0 表示成功（ERR_OK），负值为各类失败。
  * 调用方使用下列宏名判断，勿写魔法数字；与「取消录入」等混用的 0/1 约定见各函数说明。
  */
-
 #define ERR_OK                   0             //成功
 #define ERR_PARAM                -1            //参数错误
 #define ERR_NOT_FOUND            -2            //未找到

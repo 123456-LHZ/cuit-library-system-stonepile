@@ -1,0 +1,28 @@
+# ── 工程文档：测试仓独立 Git ──
+docs/03-测试/
+library-system-test/
+
+# ── IDE 本地缓存（勿提交，可整目录删除）──
+.vs/
+.cache/
+
+# ── IDE 工作区配置（保留 .vscode/ 并提交：tasks、launch、c_cpp_properties）──
+
+# ── 编译产物 ──
+*.exe
+*.o
+*.obj
+*.out
+*.ilk
+*.pdb
+main
+build/
+runtime/logs/
+
+# ── 本地配置（含密码）──
+config/db.ini
+
+# ── 系统文件 ──
+Thumbs.db
+Desktop.ini
+.DS_Store

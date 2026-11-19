@@ -257,8 +257,7 @@ int borrow_book(const char *isbn){
     }
     exist = find_borrow_record(book,current_user);
     if(exist!=NULL){
-        common_style_println(COMMON_STYLE_WARNING, "该图书已借阅且未归还");
-        return ERR_DUPLICATE;
+        return ERR_BOOK_BORROWED;
     }
     book_print_profile_table(book, "准备借阅图书", 0);
     borrow_print_reader_context_table(current_user, "当前读者（借阅资格）");

@@ -311,8 +311,12 @@ static void backup_data_to_separate_files(void)
         return;
     }
     save_all_data(); // 先保存数据，避免复制到旧数据
-    snprintf(backup_dir, sizeof(backup_dir), // 生成时间戳目录名
-             "backup_%04dY%02dM%02dD_%02dH%02dM%02dS",
+    if (_mkdir("backup") != 0 && errno != EEXIST) {
+        common_style_println(COMMON_STYLE_ERROR, "创建备份根目录 backup/ 失败。");
+        return;
+    }
+    snprintf(backup_dir, sizeof(backup_dir), // backup/YYYY-MM-DD_HH-MM-SS
+             "backup/%04d-%02d-%02d_%02d-%02d-%02d",
              tm_buf->tm_year + 1900,
              tm_buf->tm_mon + 1,
              tm_buf->tm_mday,
